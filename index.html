@@ -436,6 +436,8 @@ input:focus,select:focus{outline:2px solid #f2c14e66;border-color:#c9a53d}
 .upgrade-card p{margin:0;font-size:12px;color:var(--muted);line-height:1.5;min-height:34px}
 .upgrade-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--accent)}
 .company-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.company-head > div{min-width:0}
+@media(max-width:540px){.company-head .pill{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.35}}
 .company-head h2{margin:8px 0 0;font-size:20px}
 .company-value{text-align:right}.company-value small{display:block;color:var(--muted);font-size:11px}.company-value b{font-size:20px}
 .file-label{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:650;cursor:pointer}
@@ -1102,6 +1104,10 @@ const BANKS=[
 {id:"jeil",name:"제일은행",mult:1.16}
 ];
 // 부동산: 가격 변동 · 월세 수익 · 유지비
+const ESTATE_DEV_COST_RATE=.10; // 개발 1단계 비용(현재 시세의 10%)
+const ESTATE_DEV_VALUE_RATE=.12; // 개발 1단계 가치 상승(기준가의 12%)
+const SHOP_VACANCY_RATE=.05; // 상가 월세 정산 때 공실이 날 확률
+const SHOP_VACANCY_MULT=.5; // 공실이 나면 월세를 절반만 받음
 const ESTATES=[
 {id:"apt",name:"도심 아파트",price:300000000,vol:.012,rent:.0007,upkeep:.00016,desc:"안정적인 임대 수요"},
 {id:"shop",name:"번화가 상가",price:180000000,vol:.015,rent:.0009,upkeep:.00024,desc:"높은 임대료, 높은 공실 위험"},
@@ -1143,23 +1149,24 @@ const COMPANY_LEVELS=[
 {cost:600000000,revenue:32000000,profit:11000000,val:600000000}
 ];
 // 인수 대상: 가치 상승(이득)과 함께 매출·이익 기여, 유지비·가치 변동성(위협)이 붙습니다.
+const RIVAL_SYNERGY=.10; // 인수 기업 이익을 통합해 10% 추가 시너지
 const RIVALS=[
-{id:"r1",name:"경쟁사 알파",cost:165000000,boost:150000000,rev:3000000,profit:900000,upkeep:180000,risk:.02,
- benefit:"기업 가치 +1.5억 · 매출 +3백만/30초",threat:"유지비 18만원/30초 · 가치 변동성 +2%p"},
-{id:"r2",name:"경쟁사 베타",cost:440000000,boost:400000000,rev:7000000,profit:2200000,upkeep:440000,risk:.03,
- benefit:"기업 가치 +4억 · 매출 +7백만/30초",threat:"유지비 44만원/30초 · 가치 변동성 +3%p"},
-{id:"r3",name:"경쟁사 감마",cost:1320000000,boost:1200000000,rev:18000000,profit:6000000,upkeep:1200000,risk:.04,
- benefit:"기업 가치 +12억 · 매출 +1.8천만/30초",threat:"유지비 120만원/30초 · 가치 변동성 +4%p"},
-{id:"r4",name:"동네 상권 체인",cost:77000000,boost:70000000,rev:1500000,profit:450000,upkeep:90000,risk:.02,
- benefit:"기업 가치 +7천만 · 매출 +1.5백만/30초",threat:"유지비 9만원/30초 · 가치 변동성 +2%p"},
-{id:"r5",name:"온라인 쇼핑몰",cost:308000000,boost:280000000,rev:6000000,profit:1800000,upkeep:360000,risk:.035,
- benefit:"기업 가치 +2.8억 · 매출 +6백만/30초",threat:"유지비 36만원/30초 · 가치 변동성 +3.5%p"},
-{id:"r6",name:"물류 스타트업",cost:770000000,boost:700000000,rev:12000000,profit:3000000,upkeep:600000,risk:.045,
- benefit:"기업 가치 +7억 · 매출 +1.2천만/30초",threat:"유지비 60만원/30초 · 가치 변동성 +4.5%p"},
-{id:"r7",name:"핀테크 유니콘",cost:2530000000,boost:2300000000,rev:35000000,profit:11000000,upkeep:2200000,risk:.05,
- benefit:"기업 가치 +23억 · 매출 +3.5천만/30초",threat:"유지비 220만원/30초 · 가치 변동성 +5%p"},
-{id:"r8",name:"글로벌 지주사",cost:5720000000,boost:5200000000,rev:80000000,profit:26000000,upkeep:5200000,risk:.06,
- benefit:"기업 가치 +52억 · 매출 +8천만/30초",threat:"유지비 520만원/30초 · 가치 변동성 +6%p"}
+{id:"r1",name:"경쟁사 알파",cost:165000000,boost:150000000,rev:3000000,profit:900000,upkeep:135000,risk:.02,
+ benefit:"기업 가치 +1.5억 · 매출 +3백만/30초",threat:"유지비 13만 5천원/30초 · 가치 변동성 +2%p"},
+{id:"r2",name:"경쟁사 베타",cost:440000000,boost:400000000,rev:7000000,profit:2200000,upkeep:330000,risk:.03,
+ benefit:"기업 가치 +4억 · 매출 +7백만/30초",threat:"유지비 33만원/30초 · 가치 변동성 +3%p"},
+{id:"r3",name:"경쟁사 감마",cost:1320000000,boost:1200000000,rev:18000000,profit:6000000,upkeep:900000,risk:.04,
+ benefit:"기업 가치 +12억 · 매출 +1.8천만/30초",threat:"유지비 90만원/30초 · 가치 변동성 +4%p"},
+{id:"r4",name:"동네 상권 체인",cost:77000000,boost:70000000,rev:1500000,profit:450000,upkeep:67500,risk:.02,
+ benefit:"기업 가치 +7천만 · 매출 +1.5백만/30초",threat:"유지비 6만 7,500원/30초 · 가치 변동성 +2%p"},
+{id:"r5",name:"온라인 쇼핑몰",cost:308000000,boost:280000000,rev:6000000,profit:1800000,upkeep:270000,risk:.035,
+ benefit:"기업 가치 +2.8억 · 매출 +6백만/30초",threat:"유지비 27만원/30초 · 가치 변동성 +3.5%p"},
+{id:"r6",name:"물류 스타트업",cost:770000000,boost:700000000,rev:12000000,profit:3000000,upkeep:450000,risk:.045,
+ benefit:"기업 가치 +7억 · 매출 +1.2천만/30초",threat:"유지비 45만원/30초 · 가치 변동성 +4.5%p"},
+{id:"r7",name:"핀테크 유니콘",cost:2530000000,boost:2300000000,rev:35000000,profit:11000000,upkeep:1650000,risk:.05,
+ benefit:"기업 가치 +23억 · 매출 +3.5천만/30초",threat:"유지비 165만원/30초 · 가치 변동성 +5%p"},
+{id:"r8",name:"글로벌 지주사",cost:5720000000,boost:5200000000,rev:80000000,profit:26000000,upkeep:3900000,risk:.06,
+ benefit:"기업 가치 +52억 · 매출 +8천만/30초",threat:"유지비 390만원/30초 · 가치 변동성 +6%p"}
 ];
 // 공모주(IPO): 시장에 순차적으로 새 종목이 상장됩니다. 모두 원화 거래 종목입니다.
 const IPO_POOL=[
@@ -1431,7 +1438,7 @@ function autoIncomeParts(){
   ESTATES.forEach(e=>{
     const qty=((state.estate&&state.estate[e.id])||{}).qty||0; if(!qty) return;
     const price=estatePrice(e.id);
-    rent+=qty*price*e.rent*rentBonus; upkeep+=qty*price*e.upkeep;
+    rent+=estateRentIncome(e,qty,price,rentBonus,true); upkeep+=qty*price*e.upkeep;
   });
   if(rent>0) parts.push({label:"임대 수익",per15:rent/4,every:60});
   if(upkeep>0) parts.push({label:"임대 유지비",per15:-upkeep/4,every:60});
@@ -1610,7 +1617,17 @@ function estateBasePrice(id){
 }
 function estatePrice(id){
   // 10억 게이트 부동산 개발: 1단계당 해당 자산 가치 +12%(최대 5단계).
-  return Math.round(estateBasePrice(id)*(1+0.12*estateDevLevel(id)));
+  return Math.round(estateBasePrice(id)*(1+ESTATE_DEV_VALUE_RATE*estateDevLevel(id)));
+}
+// 상가는 월세 정산 때 5% 확률로 공실이 나 월세가 절반으로 줄어듭니다.
+// expected=true는 화면·자동수익 요약처럼 기대값이 필요한 곳에서만 씁니다.
+function estateVacancyMultiplier(e, expected){
+  if(!e || e.id!=="shop") return 1;
+  if(expected) return 1-SHOP_VACANCY_RATE*(1-SHOP_VACANCY_MULT);
+  return worldTickRand("estate-vacancy")<SHOP_VACANCY_RATE?SHOP_VACANCY_MULT:1;
+}
+function estateRentIncome(e, qty, price, rentBonus, expected){
+  return Math.max(0,+qty||0)*Math.max(0,+price||0)*e.rent*(rentBonus==null?1:rentBonus)*estateVacancyMultiplier(e,!!expected);
 }
 function estateValue(){ return ESTATES.reduce((a,e)=>a + (state.estate&&state.estate[e.id]?state.estate[e.id].qty:0)*estatePrice(e.id),0); }
 function metalPrice(id){ const d=METALS.find(x=>x.id===id); return (state.altPrices && Number.isFinite(state.altPrices[id])) ? state.altPrices[id] : (d?d.price:0); }
@@ -2741,13 +2758,13 @@ function developEstate(id){
   if(!gateUnlocked("g10")) return alert("부동산 개발은 순자산 10억원 이상(10억 클럽)부터 가능합니다.");
   const lv=estateDevLevel(id);
   if(lv>=5) return alert("이미 최고 단계(5단계)까지 개발했습니다.");
-  const cost=Math.round(estatePrice(id)*0.08);
+  const cost=Math.round(estatePrice(id)*ESTATE_DEV_COST_RATE);
   if(state.cash<cost) return alert(`개발 비용 ${won(cost)}이 부족합니다.`);
-  if(!confirmTrade("부동산 개발",`${e.name} ${lv+1}단계 · ${won(cost)} · 가치 +12%`)) return;
+  if(!confirmTrade("부동산 개발",`${e.name} ${lv+1}단계 · ${won(cost)} · 가치 +${Math.round(ESTATE_DEV_VALUE_RATE*100)}%`)) return;
   state.cash-=cost;
   state.estateDev=Object.assign({},state.estateDev,{[id]:lv+1});
-  addLog(`🏗️ 부동산 개발: ${e.name} ${lv+1}단계 (${won(cost)}) · 가치 +12%`);
-  notify("system","부동산 개발",`${e.name} ${lv+1}단계 · 자산 가치 +12%`);
+  addLog(`🏗️ 부동산 개발: ${e.name} ${lv+1}단계 (${won(cost)}) · 가치 +${Math.round(ESTATE_DEV_VALUE_RATE*100)}%`);
+  notify("system","부동산 개발",`${e.name} ${lv+1}단계 · 자산 가치 +${Math.round(ESTATE_DEV_VALUE_RATE*100)}%`);
   if(!OFFLINE_REPLAY){ saveGame(); portfolio(); update(); }
 }
 function sellEstate(id){
@@ -2825,11 +2842,11 @@ function acquireRival(id){
   if(!confirmTrade("기업 인수",`${r.name} · ${won(r.cost)}`)) return;
   state.cash-=r.cost; c.valuation+=r.boost; c.book=(c.book||c.valuation-r.boost)+r.boost;
   c.revenue+=r.rev||Math.round(r.boost*.02);
-  c.profit+=r.profit||Math.round(r.boost*.006);
+  c.profit+=Math.round((r.profit||0)*(1+RIVAL_SYNERGY));
   c.upkeep=(c.upkeep||0)+(r.upkeep||0);
   c.risk=Math.min(.15,(c.risk||0)+(r.risk||0));
   c.acquired=Object.assign({},c.acquired,{[id]:true});
-  addLog(`🤝 기업 인수: ${r.name} (+${won(r.boost)}) · 유지비 ${won(r.upkeep||0)}/30초`);
+  addLog(`🤝 기업 인수: ${r.name} (+${won(r.boost)}) · 통합 시너지 +${Math.round(RIVAL_SYNERGY*100)}% · 유지비 ${won(r.upkeep||0)}/30초`);
   notify("system","인수 완료",`${r.name} · ${r.benefit}`);
   notify("system","인수합병",`${r.name} 인수 완료`);
   checkAchievements();
@@ -3262,16 +3279,16 @@ function tickAlt(){
     state.altPrices[m.id]=Math.max(Math.round(m.price*.35*100)/100,Math.round(p*(1+(ar(40+mi)-.5)*m.vol)*100)/100);
   });
   if(state.marketSeconds%60===0 && !OFFLINE_REPLAY){
-    let rent=0,upkeep=0;
+    let rent=0,upkeep=0,vacant=false;
     const rentBonus=rebirthBonus("estate",.04);
-    ESTATES.forEach(e=>{ const q=(state.estate[e.id]&&state.estate[e.id].qty)||0; if(!q) return; rent+=q*estatePrice(e.id)*e.rent*rentBonus; upkeep+=q*estatePrice(e.id)*e.upkeep; });
+    ESTATES.forEach(e=>{ const q=(state.estate[e.id]&&state.estate[e.id].qty)||0; if(!q) return; if(estateVacancyMultiplier(e)<1) vacant=true; rent+=estateRentIncome(e,q,estatePrice(e.id),rentBonus); upkeep+=q*estatePrice(e.id)*e.upkeep; });
     if(rent||upkeep){
       // 임대료는 자동 수익 설정을 따르고, 유지비는 설정과 무관하게 항상 차감합니다.
       const paid=creditAutoIncome(rent,"임대 수익");
       // 유지비를 낼 현금이 부족하면 0원으로 탕감하지 않고 부채로 넘깁니다.
       const upkeepResult=payCashOrDebt(upkeep);
       const unpaid=upkeepResult.debt;
-      addLog(`🏢 임대 수익 ${won(rent)}${autoIncomeNote(paid)} · 유지비 ${won(upkeep)}${unpaid>=1?` (대출 ${won(unpaid)})`:""}`);
+      addLog(`🏢 임대 수익 ${won(rent)}${vacant?" · 상가 공실 50%":""}${autoIncomeNote(paid)} · 유지비 ${won(upkeep)}${unpaid>=1?` (대출 ${won(unpaid)})`:""}`);
     }
   }
   const c=state.company;
@@ -3381,8 +3398,9 @@ function openAssetDetail(kind,id){
   let html="";
   if(kind==="estate"){
     const e=ESTATES.find(x=>x.id===id), h=state.estate[id]||{qty:0,avgBuy:0}, p=estatePrice(id);
-    const net=e.rent-e.upkeep, payback=net>0?`${(60/net/3600).toFixed(1)}시간`:"-";
-    html=`<div class="kpis"><div class="kpi"><small>현재가</small><b>${won(p)}</b></div><div class="kpi"><small>보유</small><b>${h.qty||0}채</b></div><div class="kpi"><small>평단</small><b>${h.avgBuy?won(h.avgBuy):"-"}</b></div><div class="kpi"><small>월세(60초)</small><b>${won((h.qty||0)*p*e.rent)}</b></div><div class="kpi"><small>유지비(60초)</small><b>${won((h.qty||0)*p*e.upkeep)}</b></div><div class="kpi"><small>회수 기간</small><b>${payback}</b></div><div class="kpi"><small>설명</small><b style="font-size:13px">${e.desc}</b></div></div>`;
+    const net=e.rent*estateVacancyMultiplier(e,true)-e.upkeep, payback=net>0?`${(60/net/3600).toFixed(1)}시간`:"-";
+    const vacancy=e.id==="shop"?`<div class="kpi"><small>공실 위험</small><b>${Math.round(SHOP_VACANCY_RATE*100)}% · 월세 50%</b></div>`:"";
+    html=`<div class="kpis"><div class="kpi"><small>현재가</small><b>${won(p)}</b></div><div class="kpi"><small>보유</small><b>${h.qty||0}채</b></div><div class="kpi"><small>평단</small><b>${h.avgBuy?won(h.avgBuy):"-"}</b></div><div class="kpi"><small>평균 월세(60초)</small><b>${won(estateRentIncome(e,h.qty||0,p,rebirthBonus("estate",.04),true))}</b></div><div class="kpi"><small>유지비(60초)</small><b>${won((h.qty||0)*p*e.upkeep)}</b></div>${vacancy}<div class="kpi"><small>회수 기간</small><b>${payback}</b></div><div class="kpi"><small>설명</small><b style="font-size:13px">${e.desc}</b></div></div>`;
   } else if(kind==="metal"){
     const m=METALS.find(x=>x.id===id), h=state.metals[id]||{qty:0,avg:0}, p=metalPrice(id);
     html=`<div class="kpis"><div class="kpi"><small>현재가</small><b>${won(p)}/${m.unit}</b></div><div class="kpi"><small>보유</small><b>${h.qty||0}${m.unit}</b></div><div class="kpi"><small>평단</small><b>${h.avg?won(h.avg):"-"}</b></div><div class="kpi"><small>평가액</small><b>${won((h.qty||0)*p)}</b></div></div>`;
@@ -3711,7 +3729,7 @@ function offlineAccrueRent(){
   let rent=0,upkeep=0;
   ESTATES.forEach(e=>{
     const q=(state.estate[e.id]&&state.estate[e.id].qty)||0; if(!q) return;
-    const gained=q*estatePrice(e.id)*e.rent*rentBonus;
+    const gained=estateRentIncome(e,q,estatePrice(e.id),rentBonus);
     rent+=gained; upkeep+=q*estatePrice(e.id)*e.upkeep;
     if(gained>0) offlineAccrualDetail(a.rentDetail,e.name,0,gained);
   });
@@ -3846,6 +3864,7 @@ function offlineReportHtml(r){
     <p class="muted-sm" style="margin:0">현금 변화 · 자동 수익 합계 ${(r.net||0)>=0?"+":""}${won(r.net||0)}</p>
     <div class="offline-rows">${rows.length?rows.map(([k,v])=>`<div class="snap-row"><span>${k}</span><b class="${v>=0?"up":"down"}">${v>=0?"+":""}${won(v)}</b></div>`).join(""):`<p class="muted-sm" style="margin-top:8px">이번에는 자동 수익이 없었습니다.</p>`}</div>
     <p class="muted-sm" style="margin:8px 0 0">자동 수익 시간당 <b>${perHour>=0?"+":""}${won(perHour)}</b> · 배당 정산 ${Math.floor((r.dividendSec||0)/3600)}시간${r.capped?` · 수수료·이자는 상한 ${Math.floor((r.sec||0)/3600)}시간까지만 정산`: ""}</p>
+    <p class="muted-sm" style="margin:4px 0 0">오프라인 자동 수익은 <b>1배속 기준</b>입니다. 5배속 접속 중에는 같은 실제 시간에 임대·기업 배당이 5배로 지급됩니다.</p>
     ${detailRows?`<details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;font-weight:700">항목별 분해 (${detailGroups.map(([t])=>t).join(" · ")})</summary>${detailRows}</details>`:""}
     ${(r.pendingAdded||0)>=1?`<div class="snap-row" style="margin-top:6px"><span>모아 둔 금액</span><b class="up">+${won(r.pendingAdded)}</b></div>
     <p class="muted-sm" style="margin:6px 0 0"><b>모아 받기</b> 설정이라 배당·임대료가 현금이 아니라 대기액으로 들어갔습니다. 아래 버튼으로 바로 받을 수 있습니다.</p>`:""}
@@ -3977,7 +3996,7 @@ function offlineSettle(sec, start, opts){
     const rentBonus=rebirthBonus("estate",.04);
     ESTATES.forEach(e=>{
       const q=(state.estate[e.id]&&state.estate[e.id].qty)||0; if(!q) return;
-      const paid=q*estatePrice(e.id)*e.rent*rentBonus*rentPeriods;
+      const paid=q*estatePrice(e.id)*e.rent*rentBonus*estateVacancyMultiplier(e,true)*rentPeriods;
       rent+=paid; upkeep+=q*estatePrice(e.id)*e.upkeep*rentPeriods;
       if(paid>0) rentDetail.push({name:e.name,amount:paid});
     });
@@ -6598,15 +6617,17 @@ function dashboardPage(){
 
 // ── 부동산 · 실물자산 ────────────────────────────────────────
 function realestatePage(){
-  const rent=ESTATES.reduce((a,e)=>a+(((state.estate[e.id]||{}).qty||0)*estatePrice(e.id)*e.rent*rebirthBonus("estate",.04)),0);
+  const rentBonus=rebirthBonus("estate",.04);
+  const rent=ESTATES.reduce((a,e)=>a+estateRentIncome(e,((state.estate[e.id]||{}).qty||0),estatePrice(e.id),rentBonus,true),0);
   const upkeep=ESTATES.reduce((a,e)=>a+(((state.estate[e.id]||{}).qty||0)*estatePrice(e.id)*e.upkeep),0);
   const cards=ESTATES.map(e=>{
     const h=state.estate[e.id]||{qty:0,avgBuy:0}, price=estatePrice(e.id);
-    const r=h.qty*price*e.rent*rebirthBonus("estate",.04), u=h.qty*price*e.upkeep;
-    const net=e.rent-e.upkeep, payback=net>0?`${(60/net/3600).toFixed(1)}시간`:"-";
+    const r=estateRentIncome(e,h.qty,price,rentBonus,true), u=h.qty*price*e.upkeep;
+    const net=e.rent*estateVacancyMultiplier(e,true)-e.upkeep, payback=net>0?`${(60/net/3600).toFixed(1)}시간`:"-";
+    const vacancy=e.id==="shop"?`<span>공실 위험 <b>${Math.round(SHOP_VACANCY_RATE*100)}% · 월세 50%</b></span>`:"";
     return `<article class="asset-card">
       <div class="asset-head"><div><b>${e.name}</b><small>${e.desc}</small></div><span class="pill" data-live="estate:${e.id}:qty">${h.qty}채</span></div>
-      <div class="asset-grid"><span>현재가 <b data-live="estate:${e.id}:price">${won(price)}</b></span><span>월세(60초) <b data-live="estate:${e.id}:rent">${won(r)}</b></span><span>유지비(60초) <b data-live="estate:${e.id}:upkeep">${won(u)}</b></span><span>회수 기간 <b data-live="estate:${e.id}:payback">${payback}</b></span><span>평단 <b data-live="estate:${e.id}:avg">${h.avgBuy?won(h.avgBuy):"-"}</b></span></div>
+      <div class="asset-grid"><span>현재가 <b data-live="estate:${e.id}:price">${won(price)}</b></span><span>평균 월세(60초) <b data-live="estate:${e.id}:rent">${won(r)}</b></span><span>유지비(60초) <b data-live="estate:${e.id}:upkeep">${won(u)}</b></span><span>회수 기간 <b data-live="estate:${e.id}:payback">${payback}</b></span>${vacancy}<span>평단 <b data-live="estate:${e.id}:avg">${h.avgBuy?won(h.avgBuy):"-"}</b></span></div>
       <div class="button-row"><button class="buy" onclick="buyEstate('${e.id}')">매수</button><button class="ghost" onclick="sellEstate('${e.id}')" ${h.qty?"":"disabled"}>매도</button><button class="ghost" onclick="developEstate('${e.id}')" ${h.qty?"":"disabled"}>🏗️ ${estateDevLevel(e.id)}/5 개발</button><button class="ghost" onclick="openAssetDetail('estate','${e.id}')">상세</button></div>
     </article>`;
   }).join("");
@@ -6637,7 +6658,7 @@ function realestatePage(){
     </section>
     <section class="section"><h3>부동산</h3><div class="asset-cards">${cards}</div></section>
     <section class="section"><h3>실물자산 (금·은)</h3><div class="asset-cards">${metals}</div></section>
-    <section class="section"><div class="panel muted-sm">임대 수익은 60초마다, 유지비는 같은 주기로 차감됩니다. 부동산 가격은 15초마다 변동하며, 환생의 임대 노하우 업그레이드가 월세에 적용됩니다.</div></section>`;
+    <section class="section"><div class="panel muted-sm">임대 수익은 60초마다, 유지비는 같은 주기로 차감됩니다. 상가는 5% 확률로 공실이 나 월세가 절반이 되며, 표시 월세는 이를 반영한 기대값입니다. 부동산 가격은 15초마다 변동하고, 환생의 임대 노하우 업그레이드가 월세에 적용됩니다.</div></section>`;
 }
 
 // ── 기업 경영 ───────────────────────────────────────────────
@@ -6648,14 +6669,14 @@ function rivalsSection(c){
   const rows=RIVALS.map(r=>{
     const done=!!owned[r.id];
     return `<div class="panel" style="margin-bottom:8px">
-      <div class="company-head" style="align-items:center"><div><b>${r.name}</b> <span class="pill">${won(r.cost)} · 프리미엄 ${((r.cost/r.boost-1)*100).toFixed(0)}%</span></div><span class="pill">${done?"인수 완료":"미인수"}</span></div>
-      <p class="muted-sm" style="margin:6px 0"><b class="up">이득</b> ${r.benefit}</p>
+      <div class="company-head" style="align-items:center"><div><b>${r.name}</b> <span class="pill" title="인수 프리미엄 ${Math.round((r.cost/r.boost-1)*100)}%">${won(r.cost)} · +${Math.round((r.cost/r.boost-1)*100)}%</span></div><span class="pill">${done?"인수 완료":"미인수"}</span></div>
+      <p class="muted-sm" style="margin:6px 0"><b class="up">이득</b> ${r.benefit} · <b>통합 시너지 +${Math.round(RIVAL_SYNERGY*100)}%</b></p>
       <p class="muted-sm" style="margin:0"><b class="down">위협</b> ${r.threat}</p>
       <div class="button-row" style="margin-top:8px"><button class="${done?"ghost":"buy"}" onclick="acquireRival('${r.id}')" ${done?"disabled":""}>${done?"인수 완료":"인수하기"}</button></div>
     </div>`;
   }).join("");
   return `<section class="section"><div class="section-head"><h3>인수합병</h3><span class="pill">유지비 ${won(totalUpkeep)}/30초 · 변동성 +${(totalRisk*100).toFixed(1)}%p</span></div>
-    <div class="notice">인수 가격에는 기업 가치 대비 <b>프리미엄</b>이 붙어 인수 직후 순자산이 줄 수 있습니다. 인수하면 매출·배당이 늘지만, <b>유지비</b>가 30초마다 현금에서 나가고 <b>기업 가치 변동성(위협)</b>도 커집니다. 현금이 부족하면 유지비 부족분은 대출로 전환됩니다.</div>
+    <div class="notice">인수 가격에는 기업 가치 대비 <b>프리미엄</b>이 붙어 인수 직후 순자산이 줄 수 있습니다. 인수하면 매출·배당이 늘고 인수 기업 이익에 <b>통합 시너지 +${Math.round(RIVAL_SYNERGY*100)}%</b>가 붙지만, <b>유지비</b>가 30초마다 현금에서 나가고 <b>기업 가치 변동성(위협)</b>도 커집니다. 현금이 부족하면 유지비 부족분은 대출로 전환됩니다.</div>
     ${rows}</section>`;
 }
 function companyInfoHtml(c){

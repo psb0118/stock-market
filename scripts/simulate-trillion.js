@@ -19,6 +19,7 @@ const MODE = ['pair', 'long', 'short'].includes(process.argv[5]) ? process.argv[
 const SIGNAL = process.argv[6] === 'momentum' ? 'momentum' : 'contra';
 const TARGET = 1e12;
 const SPEED = 5;
+const JSON_OUT = process.env.TRILLION_JSON === "1";
 const LABOR_TARGET = 1_000_000;
 const START_MS = Date.UTC(2025, 11, 31, 15, 0, 30); // 2026-01-01 00:00:30 KST
 
@@ -169,4 +170,10 @@ if (reachedAt) {
   console.log(`도달: 실제 ${Math.floor(sec/3600)}시간 ${Math.floor(sec%3600/60)}분 ${sec%60}초 (${(sec/3600).toFixed(2)}시간)`);
 } else {
   console.log('도달 실패');
+}
+if (JSON_OUT) {
+  console.log('TRILLION_JSON ' + JSON.stringify({
+    scenario: { maxHours: MAX_HOURS, interval: INTERVAL, lookback: LOOKBACK, mode: MODE, signal: SIGNAL, speed: SPEED, target: TARGET },
+    reached: !!reachedAt, seconds: reachedAt, peak, trades, end
+  }));
 }
