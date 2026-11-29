@@ -10,6 +10,7 @@
     "balance:report": "node scripts/balance-report.js",
     "trillion:check": "node scripts/check-trillion.js",
     "trillion:matrix": "node scripts/check-trillion.js --matrix",
+    "trillion:list": "node scripts/check-trillion.js --list",
     "check": "npm run audit && npm test && npm run trillion:check"
   }
 }

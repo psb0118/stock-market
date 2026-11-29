@@ -68,7 +68,9 @@ function closeAll() {
   return g.run(`(()=>{
     let sold=0;
     stocks.forEach(s=>{ const q=accountQty(s,state.tax.mode); if(q>0&&marketSellShares(s,q,state.tax.mode)) sold++; });
-    ensureShorts().slice().forEach(p=>coverShort(p.id,p.qty));
+    // 리밸런싱 때는 반드시 전량 청산합니다. 현금이 부족해 일반 환매가 거부되면
+    // 강제 청산 경로로 부족분을 대출로 넘겨, 열린 포지션이 다음 전략과 섞이지 않게 합니다.
+    ensureShorts().slice().forEach(p=>coverShort(p.id,p.qty,true));
     return {sold,shorts:ensureShorts().length,cash:state.cash};
   })()`);
 }
@@ -151,6 +153,13 @@ for (let i = 1; i <= maxLoops; i++) {
       last = mins;
     }
   }
+}
+
+// 목표에 닿지 않은 비교 전략은 마지막에 전량 청산해 미청산 공매도 부채가
+// 최종 순자산에 섞이지 않게 합니다. 목표 도달 시점의 평가액은 그대로 보존합니다.
+if (!reachedAt) {
+  closeAll();
+  total = g.run('totalAssetsKRW()');
 }
 
 const end = g.run(`({total:totalAssetsKRW(),cash:state.cash,stock:stockValueKRW(),shorts:ensureShorts().length,shortPnl:shortValueKRW(),loan:state.loan||0,labor:state.labor.shifts,grade:currentGrade()})`);

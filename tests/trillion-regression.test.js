@@ -23,5 +23,11 @@ const res = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', '
 const out = `${res.stdout || ''}${res.stderr || ''}`;
 check('1조 측정 기준 시나리오 통과', res.status === 0 && out.includes('PASS pair/contra'), out.trim().split('\n').slice(-3).join(' | '));
 
+const list = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'check-trillion.js'), '--list'], {
+  cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 10000
+});
+const listOut = `${list.stdout || ''}${list.stderr || ''}`;
+check('전략 역할 목록이 목표·비교군을 구분', list.status === 0 && listOut.includes('1조 목표') && listOut.includes('방향성·비교군') && listOut.includes('고위험·비교군'), listOut.trim().split('\n')[0]);
+
 console.log(`\n== ${pass}/${pass + fail} passed ==`);
 if (fail) process.exit(1);
