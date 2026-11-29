@@ -3588,13 +3588,33 @@ let OFFLINE_REPLAY=false;
 // 처음부터 보유한 것처럼 이자·임대료가 붙어 실제보다 많이 지급됩니다.
 let OFFLINE_ACCRUAL=null;
 function offlineAccrualStart(){
-  OFFLINE_ACCRUAL={interest:0,interestDetail:[],maturityBonus:0,bondInterest:0,loanInterest:0,rent:0,upkeep:0,upkeepPaid:0,upkeepUnpaid:0,rentDetail:[],cash:0};
+  OFFLINE_ACCRUAL={interest:0,interestDetail:[],maturityBonus:0,bondInterest:0,loanInterest:0,rent:0,upkeep:0,upkeepPaid:0,upkeepUnpaid:0,rentDetail:[],dividends:0,divDetail:[],replaySeconds:0,cash:0};
   return OFFLINE_ACCRUAL;
 }
 function offlineAccrualDetail(list,name,rate,amount){
   if(!(amount>0)) return;
   const found=list.find(x=>x.name===name && Math.abs((+x.rate||0)-(+rate||0))<1e-12);
   if(found) found.amount+=amount; else list.push({name,rate,amount});
+}
+function offlineAccrueDividend(){
+  const a=OFFLINE_ACCRUAL; if(!a) return;
+  const dividendBonus=rebirthBonus("dividend",.03);
+  let total=0;
+  stocks.forEach(s=>{
+    if(!(s.own>0)) return;
+    const rate=stockDailyDividendRate(s);
+    if(!(rate>0)) return;
+    const amount=s.price*s.own*rate*DIVIDEND_EVERY/REAL_DAY_SECONDS*dividendBonus;
+    if(!(amount>0)) return;
+    const krw=isForeignStock(s)?amount*fx.usd:amount;
+    total+=krw;
+    offlineAccrualDetail(a.divDetail,s.name,rate,krw);
+  });
+  if(total>0){
+    a.cash+=creditAutoIncome(total,"주식 배당");
+    if(autoIncomeMode()!=="off") state.dividendTotal=(state.dividendTotal||0)+total;
+    a.dividends+=total;
+  }
 }
 function offlineAccrue15(){
   const a=OFFLINE_ACCRUAL; if(!a) return;
@@ -3655,6 +3675,11 @@ function replayOfflineSteps(from,to){
   const every=Math.max(10,Math.round(+(state.auto&&state.auto.every)||60));
   for(let i=from;i<to;i++){
     state.marketSeconds++;
+    if(OFFLINE_ACCRUAL){
+      OFFLINE_ACCRUAL.replaySeconds++;
+      // 온라인 payDividends()처럼 가격·보유량이 바뀌기 전에 그 시점 배당을 지급합니다.
+      if(OFFLINE_ACCRUAL.replaySeconds%DIVIDEND_EVERY===0) offlineAccrueDividend();
+    }
     if(state.marketSeconds%15===0) tickAlt();
     if(state.marketSeconds%5===0){ tickMarket(); updateFX(); }
     if(state.marketSeconds%7===0) marketEventsAndNews();
@@ -3847,19 +3872,45 @@ function offlineSettle(sec, start, opts){
   const divPeriods=dividendSec/DIVIDEND_EVERY;
   const dividendBonus=rebirthBonus("dividend",.03);
   let dividends=0;
-  const divDetail=[];
-  stocks.forEach(s=>{
-    if(!(s.own>0)) return;
-    const rate=stockDailyDividendRate(s);
-    if(!(rate>0)) return;
-    const amount=s.price*s.own*rate*DIVIDEND_EVERY/REAL_DAY_SECONDS*divPeriods*dividendBonus;
-    if(!(amount>0)) return;
-    dividends+=amount;
-    divDetail.push({name:s.name,rate,amount});
-  });
-  if(dividends>0){
-    creditAutoIncome(dividends,"주식 배당");
-    if(autoIncomeMode()!=="off") state.dividendTotal=(state.dividendTotal||0)+dividends;
+  let divDetail=[];
+  if(acc){
+    // 재생 중에는 2분마다 그 시점의 보유량·주가로 배당을 지급했습니다.
+    dividends=acc.dividends;
+    divDetail=acc.divDetail.slice();
+    // 오프라인 상한을 넘는 장기 결석분은 남은 기간만 최종 보유량으로 보정합니다.
+    const replayed=Math.floor((acc.replaySeconds||0)/DIVIDEND_EVERY);
+    const remaining=Math.max(0,divPeriods-replayed);
+    if(remaining>0){
+      let extra=0;
+      stocks.forEach(s=>{
+        if(!(s.own>0)) return;
+        const rate=stockDailyDividendRate(s);
+        if(!(rate>0)) return;
+        const amount=s.price*s.own*rate*DIVIDEND_EVERY/REAL_DAY_SECONDS*remaining*dividendBonus;
+        if(!(amount>0)) return;
+        extra+=amount;
+        offlineAccrualDetail(divDetail,s.name,rate,amount);
+      });
+      if(extra>0){
+        creditAutoIncome(extra,"주식 배당");
+        if(autoIncomeMode()!=="off") state.dividendTotal=(state.dividendTotal||0)+extra;
+        dividends+=extra;
+      }
+    }
+  } else {
+    stocks.forEach(s=>{
+      if(!(s.own>0)) return;
+      const rate=stockDailyDividendRate(s);
+      if(!(rate>0)) return;
+      const amount=s.price*s.own*rate*DIVIDEND_EVERY/REAL_DAY_SECONDS*divPeriods*dividendBonus;
+      if(!(amount>0)) return;
+      dividends+=amount;
+      divDetail.push({name:s.name,rate,amount});
+    });
+    if(dividends>0){
+      creditAutoIncome(dividends,"주식 배당");
+      if(autoIncomeMode()!=="off") state.dividendTotal=(state.dividendTotal||0)+dividends;
+    }
   }
   // 부동산 임대료·유지비와 기업 배당도 오프라인 동안 정산합니다(가격 변동은 제외).
   let rent=0,upkeep=0;

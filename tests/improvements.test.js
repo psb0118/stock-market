@@ -252,6 +252,35 @@ const g = createGame();
   check('자동 적립 부동산은 매수 시점 이후만 임대료 정산',
     autoEstate.qty === 1 && autoEstate.rent > 0 && Math.abs(autoEstate.rent - autoEstate.expected) < 1,
     JSON.stringify(autoEstate));
+
+  // 주식도 180초에 처음 사면 600초 정산에서 5회가 아니라 매수 이후 4회만 배당이 붙어야 합니다.
+  const autoStock = g.run(`(()=>{
+    clearGame(true); state.cash=0; state.usd=0; state.loan=0;
+    stocks.forEach(s=>{s.own=0; s.price=s.start;});
+    products.forEach(p=>{p.amount=0;p.rate=0;p.startedAt=null;p.matured=false;});
+    state.estate={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}}; state.company=null; state.bonds={qty:0,avg:0};
+    const s=stock('future_ai'); s.price=100000;
+    // 배당 계산만 확인하기 위해 주가를 고정합니다(매수 시점 이전/이후 차이만 검증).
+    Object.defineProperty(s,'price',{configurable:true,enumerable:true,get:()=>100000,set:()=>{}});
+    state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true]));
+    state.rewardedGrade=99; state.marketSeconds=0;
+    state.autoIncome={mode:'auto',pending:0,detail:{},skipped:0};
+    state.auto={enabled:true,autoSell:false,takeProfit:0,stopLoss:0,every:180,stockPct:0,minCash:0,goldPct:0,estatePct:0};
+    state.lastSeen=Date.now()-600*1000;
+    const realTickMarket=tickMarket, realNews=marketEventsAndNews, realAutoInvest=autoInvest;
+    tickMarket=()=>{}; marketEventsAndNews=()=>{};
+    autoInvest=()=>{ if(state.marketSeconds===180){ s.own=1000; return 1; } return 0; };
+    try{
+      const rep=applyOfflineProgress();
+      const expected=s.price*1000*stockDailyDividendRate(s)*DIVIDEND_EVERY/REAL_DAY_SECONDS*rebirthBonus("dividend",.03)*4;
+      return {sec:rep.sec, dividends:rep.dividends, expected, own:s.own, detail:rep.divDetail};
+    } finally {
+      tickMarket=realTickMarket; marketEventsAndNews=realNews; autoInvest=realAutoInvest;
+    }
+  })()`);
+  check('자동 적립 주식은 매수 시점 이후만 배당 정산',
+    autoStock.own === 1000 && autoStock.dividends > 0 && Math.abs(autoStock.dividends - autoStock.expected) < 1,
+    JSON.stringify(autoStock));
 }
 
 // ── 5. 자산배분 코치 ────────────────────────────────────────
