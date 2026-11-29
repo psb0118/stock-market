@@ -688,7 +688,7 @@ body.dark .pill.ok{background:#0d2b26;color:#7dd3c7;border-color:#1f5148}
       <div class="box"><small>기업 가치</small><b id="companyValueTop"></b></div>
       <div class="box"><small>대출 부채</small><b id="debtValueTop"></b></div>
       <div class="box"><small>채권 평가액</small><b id="bondValueTop"></b></div>
-      <div class="box"><small>공매도 평가손익</small><b id="shortValueTop"></b></div>
+      <div class="box"><small>공매도 부채</small><b id="shortValueTop"></b></div>
       <div class="box"><small>누적 납부 세금</small><b id="taxValueTop"></b></div>
       <div class="box"><small>순자산 (총자산)</small><b id="totalValue"></b><span class="muted-sm" id="grossValueTop"></span></div>
     </section>
@@ -1342,7 +1342,7 @@ function stockValueKRW(){
 }
 function productValueKRW(){ return products.reduce((a,p)=>a+p.amount, 0); }
 // 자산 화면과 상단 요약이 같은 숫자를 쓰도록 모든 자산 항목을 한 곳에서 계산합니다.
-// 공매도 평가손익처럼 음수가 될 수 있는 항목도 총자산에 그대로 반영합니다.
+// 공매도는 매도 대금이 현금에 들어오므로 총자산에서 현재가 기준 환매 부채를 뺍니다.
 function assetBreakdown(){
   const cash=+state.cash||0;
   const usd=(+state.usd||0)*fx.usd;
@@ -1352,11 +1352,13 @@ function assetBreakdown(){
   const metal=metalValue();
   const company=companyValue();
   const bonds=bondValueKRW();
-  const shorts=shortValueKRW();
-  const gross=cash+usd+stock+product+estate+metal+company+bonds+shorts;
+  const shortPnl=shortValueKRW();
+  // 평가손익만 더하면 개시 대금이 자산으로 한 번 더 잡혀 순자산이 부풀어 오릅니다.
+  const shortDebt=shortLiabilityKRW();
+  const gross=cash+usd+stock+product+estate+metal+company+bonds-shortDebt;
   const debt=Math.max(0,+state.loan||0);
   const taxPaid=Math.max(0,+state.taxPaid||0)+Math.max(0,+state.tradeTaxPaid||0);
-  return {cash,usd,stock,product,estate,metal,company,bonds,shorts,gross,debt,net:gross-debt,taxPaid};
+  return {cash,usd,stock,product,estate,metal,company,bonds,shorts:shortPnl,shortDebt,gross,debt,net:gross-debt,taxPaid};
 }
 const AUTO_INCOME_MODES=[["auto","자동 지급"],["manual","모아 받기"],["off","받지 않음"]];
 // 구버전 저장이나 잘못된 값이 들어와도 자동 수익 설정이 항상 쓸 수 있는 형태가 되게 합니다.
@@ -1489,7 +1491,7 @@ function openAutoIncome(){
       <button class="ghost" onclick="closeModal()">닫기</button>
     </div>`);
 }
-// 총자산 = 현금 + 달러 환산액 + 주식 + 금융상품 + 부동산 + 실물자산 + 기업 + 채권 + 공매도 평가손익
+// 총자산 = 현금 + 달러 환산액 + 주식 + 금융상품 + 부동산 + 실물자산 + 기업 + 채권 - 공매도 환매 부채
 function grossAssetsKRW(){ return assetBreakdown().gross; }
 // 순자산 = 총자산 - 부채(대출)
 function netAssetsKRW(){ return grossAssetsKRW() - (state.loan||0); }
@@ -1585,6 +1587,13 @@ function shortValueKRW(){
   return (Array.isArray(state.shorts)?state.shorts:[]).reduce((a,p)=>{
     const s=stock(p.stockId); if(!s) return a;
     return a + (p.entry - s.price) * p.qty * (isForeignStock(s)?fx.usd:1);
+  },0);
+}
+// 공매도 환매 부채: 열린 포지션을 지금 가격으로 되사는 데 필요한 금액입니다.
+function shortLiabilityKRW(){
+  return (Array.isArray(state.shorts)?state.shorts:[]).reduce((a,p)=>{
+    const s=stock(p.stockId); if(!s) return a;
+    return a + Math.max(0,+s.price||0)*Math.max(0,+p.qty||0)*(isForeignStock(s)?fx.usd:1);
   },0);
 }
 // 금리연동 채권 가격: 기준금리가 내려가면 오르고, 올라가면 내려갑니다.
@@ -6257,7 +6266,7 @@ function pendingIncomeBannerHtml(){
 
 function dashboardPage(){
   const gross=grossAssetsKRW(), net=netAssetsKRW(), debt=state.loan||0;
-  const stockV=stockValueKRW(), prodV=productValueKRW(), estateV=estateValue(), metalV=metalValue(), companyV=companyValue(), usdV=(state.usd||0)*fx.usd, bondV=bondValueKRW(), shortV=shortValueKRW();
+  const stockV=stockValueKRW(), prodV=productValueKRW(), estateV=estateValue(), metalV=metalValue(), companyV=companyValue(), usdV=(state.usd||0)*fx.usd, bondV=bondValueKRW(), shortDebt=shortLiabilityKRW();
   const top=stockReturnRows().slice(0,4);
   const news=(state.news||[]).slice(0,3);
   const eco=state.economy||ECON_DEFAULT;
@@ -6277,7 +6286,7 @@ function dashboardPage(){
     ${challengePanelHtml()}
     <section class="section"><div class="section-head"><h3>자산 구성</h3><button class="ghost small" onclick="show('portfolio')">전체 보기</button></div>
       <div class="breakdown">
-        ${[["현금",state.cash,"cash","show('portfolio')"],["달러",usdV,"usd","show('fx')"],["주식",stockV,"stock","show('domestic')"],["금융상품",prodV,"product","show('banking')"],["부동산",estateV,"estate","show('realestate')"],["실물자산",metalV,"metal","show('realestate')"],["기업",companyV,"company","show('company')"],["채권",bondV,"bond","show('banking')"],["공매도 손익",shortV,"short","show('short')"]].map(([label,val,key,go])=>`<button class="breakdown-row" onclick="${go}"><span>${label}</span><b data-live="asset:${key}">${won(val)}</b><i>›</i></button>`).join("")}
+        ${[["현금",state.cash,"cash","show('portfolio')"],["달러",usdV,"usd","show('fx')"],["주식",stockV,"stock","show('domestic')"],["금융상품",prodV,"product","show('banking')"],["부동산",estateV,"estate","show('realestate')"],["실물자산",metalV,"metal","show('realestate')"],["기업",companyV,"company","show('company')"],["채권",bondV,"bond","show('banking')"],["공매도 부채",-shortDebt,"short","show('short')"]].map(([label,val,key,go])=>`<button class="breakdown-row" onclick="${go}"><span>${label}</span><b data-live="asset:${key}">${won(val)}</b><i>›</i></button>`).join("")}
       </div>
     </section>
     <div class="dash-more" ${dashMoreOpen()?"":"hidden"}>
@@ -7097,7 +7106,8 @@ function buildSaveData() {
     products: products.map(p => ({id:p.id, amount:p.amount, rate:p.rate, bank:p.bank||null, startedAt:Number.isFinite(p.startedAt)?p.startedAt:null, matured:!!p.matured})),
     // 서버 순위 검증용 원화 평가 스냅샷입니다. 주식·현금·상품은 서버가 저장 값으로 직접 계산하고,
     // 시세가 저장에 없는 자산(부동산·금속·기업·채권·공매도)만 이 값을 합산합니다.
-    valuation: {estate:estateValue(), metals:metalValue(), company:companyValue(), bonds:bondValueKRW(), shorts:shortValueKRW(), fx:fx.usd}
+    // 공매도는 매도 대금이 현금에 포함되므로 환매 부채를 음수로 저장합니다.
+    valuation: {estate:estateValue(), metals:metalValue(), company:companyValue(), bonds:bondValueKRW(), shorts:-shortLiabilityKRW(), fx:fx.usd}
   };
 }
 
@@ -8504,7 +8514,7 @@ function shortPage(){
   const realized=state.shortRealized||0;
   $("short").innerHTML=`${pageHeader("FINANCE","공매도","주식을 빌려 먼저 팔고, 나중에 되사서 차익을 노립니다. 가격이 오르면 손실이 커집니다.")}
   ${financeTabs("short")}
-  <div class="notice">공매도는 포지션 가치의 <b>30% 이상 현금</b>이 있어야 열 수 있고, 가격이 진입가보다 <b>30% 오르면 마진콜(강제 청산)</b>됩니다. 환매 수수료가 붙고, 현금이 부족하면 부족분이 대출로 전환될 수 있습니다.</div>
+  <div class="notice">공매도는 포지션 가치의 <b>30% 이상 현금</b>이 있어야 열 수 있고, 가격이 진입가보다 <b>30% 오르면 마진콜(강제 청산)</b>됩니다. 매도 대금은 현금에 들어오지만 총자산에서는 현재가로 되사야 할 부채를 함께 뺍니다. 환매 수수료가 붙고, 현금이 부족하면 부족분이 대출로 전환될 수 있습니다.</div>
   <div class="panel">
     <div class="inline-form">
       <label>종목<select id="short-stock">${stocks.filter(s=>!isIndexFund(s)).map(s=>`<option value="${s.id}">${s.name}</option>`).join("")}</select></label>
@@ -9617,7 +9627,7 @@ function liveValue(key){
   if(k==="asset:metal") return won(metalValue());
   if(k==="asset:company") return won(companyValue());
   if(k==="asset:bond") return won(bondValueKRW());
-  if(k==="asset:short") return won(shortValueKRW());
+  if(k==="asset:short") return won(-shortLiabilityKRW());
   if(k.startsWith("goal:")){
     const [,id,prop]=k.split(":"); const m=MILESTONES.find(x=>x.id===id); if(!m) return null;
     const total=netAssetsKRW(), done=!!state.goals[m.id], p=Math.min(1,Math.max(0,m.target>0?total/m.target:0));
@@ -9754,7 +9764,8 @@ function update(){
   $("metalValueTop").textContent=won(assets.metal);
   $("companyValueTop").textContent=won(assets.company);
   $("bondValueTop").textContent=won(assets.bonds);
-  $("shortValueTop").textContent=won(assets.shorts);
+  $("shortValueTop").textContent=assets.shortDebt>0?won(assets.shortDebt):"없음";
+  $("shortValueTop").title=assets.shortDebt>0?`현재가 기준 환매 부채 · 평가손익 ${won(assets.shorts)}`:"공매도 포지션 없음";
   $("grossValueTop").textContent=`총자산 ${won(assets.gross)}`;
   $("grossValueTop").title="총자산 = 순자산 + 대출 부채";
   $("debtValueTop").textContent=assets.debt>0?won(assets.debt):"없음";

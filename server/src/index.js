@@ -231,7 +231,7 @@ function netWorthFromSave(data) {
   }
   for (const p of (data && data.products) || []) worth += positiveNumber(p && p.amount);
   const v = (data && data.valuation) || {};
-  // 공매도 평가손익은 마이너스가 될 수 있으므로 그대로 반영해야 실제 순자산과 맞습니다.
+  // 공매도는 매도 대금이 현금에 포함되므로 환매 부채가 음수로 저장됩니다. 그대로 반영해야 실제 순자산과 맞습니다.
   for (const k of ["estate", "metals", "company", "bonds"]) worth += positiveNumber(v[k]);
   const shorts = Number(v.shorts);
   if (Number.isFinite(shorts)) worth += Math.max(-MAX_SCORE, Math.min(MAX_SCORE, shorts));

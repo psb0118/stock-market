@@ -108,6 +108,19 @@ function check(name, ok, detail) {
     const s=stock('future_ai'); s.price=s.price*0.5;
     return grossAssetsKRW()>base;
   })()`) === true);
+
+  const neutral = g.run(`(()=>{
+    state.cash=100000000; state.usd=0; state.loan=0; state.bonds={qty:0,avg:0};
+    state.estate={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}}; state.company=null;
+    stocks.forEach(s=>{s.own=0}); state.shorts=[];
+    const s=stock('future_ai'); s.price=s.start;
+    const before=netAssetsKRW(); shortStock('future_ai',10); const opened=netAssetsKRW();
+    const pos=state.shorts[0]; coverShort(pos.id,10); const covered=netAssetsKRW();
+    return { before, opened, covered };
+  })()`);
+  check('공매도 개시·환매가 순자산을 부풀리지 않음',
+    neutral.opened <= neutral.before + 1000 && Math.abs(neutral.covered - neutral.before) <= neutral.before * 0.001,
+    JSON.stringify(neutral));
 }
 
 // ── 금리연동 채권 ───────────────────────────────

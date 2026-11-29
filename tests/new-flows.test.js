@@ -20,7 +20,7 @@ function check(name, ok, detail) {
 {
   const stats = /<section class="stats"[\s\S]*?<\/section>/.exec(html)[0];
   const labels = [...stats.matchAll(/<div class="box"><small>([\s\S]*?)<\/small>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
-  const expected = ['현금 (원화)', '달러 평가액', '주식 평가액', '금융상품 평가액', '부동산 평가액', '실물자산 (금·은)', '기업 가치', '대출 부채', '채권 평가액', '공매도 평가손익', '누적 납부 세금', '순자산 (총자산)'];
+  const expected = ['현금 (원화)', '달러 평가액', '주식 평가액', '금융상품 평가액', '부동산 평가액', '실물자산 (금·은)', '기업 가치', '대출 부채', '채권 평가액', '공매도 부채', '누적 납부 세금', '순자산 (총자산)'];
   check('상단 자산 바는 12개', (stats.match(/<div class="box">/g) || []).length === 12, (stats.match(/<div class="box">/g) || []).length);
   check('상단 자산 바 순서가 지정값과 일치', labels.join('|') === expected.join('|'), labels.join(' | '));
 
