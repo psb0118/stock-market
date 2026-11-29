@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * 0원 → 1조원 실제 게임 루프 측정.
+ *
+ * - index.html의 gameLoop()를 5배속으로 실제 호출합니다(1회 = 실제 1초 = 게임 5초).
+ * - 실제 시간 Date도 1초씩 흐르게 해 노동 쿨다운·컨디션 회복·날짜 경계를 게임과 같게 맞춥니다.
+ * - 초반에는 실제 노동 미니게임을 성공 처리해 종잣돈을 만들고, 이후에는
+ *   실제 시세·수수료·세금·공매도 증거금·강제청산·자산관리 수수료를 그대로 쓴 고위험 롱숏을 합니다.
+ *
+ * 실행: node scripts/simulate-trillion.js [최대실제시간=24] [간격초=60] [룩백초=60]
+ */
+const { createGame } = require('../tests/harness');
+
+const MAX_HOURS = Math.max(0.1, Math.min(72, +(process.argv[2] || 24)));
+const INTERVAL = Math.max(5, Math.min(1800, Math.floor(+(process.argv[3] || 60))));
+const LOOKBACK = Math.max(INTERVAL, Math.min(1800, Math.floor(+(process.argv[4] || 60))));
+const MODE = ['pair', 'long', 'short'].includes(process.argv[5]) ? process.argv[5] : 'pair';
+const SIGNAL = process.argv[6] === 'momentum' ? 'momentum' : 'contra';
+const TARGET = 1e12;
+const SPEED = 5;
+const LABOR_TARGET = 1_000_000;
+const START_MS = Date.UTC(2025, 11, 31, 15, 0, 30); // 2026-01-01 00:00:30 KST
+
+let nowMs = START_MS;
+class SimDate extends Date {
+  constructor(...args) { if (args.length === 0) super(nowMs); else super(...args); }
+  static now() { return nowMs; }
+}
+
+const g = createGame({ Date: SimDate });
+g.run(`
+  setDayClock(null); // 실제 날짜 경계가 흐르게 합니다.
+  state.speed=${SPEED}; state.paused=false;
+  state.auto.enabled=false;
+  state.settings.confirmTrades=false;
+  state.marketOpen=true;
+  state.goals=Object.fromEntries(MILESTONES.map(m=>[m.id,true]));
+  state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true]));
+  state.achievements=Object.fromEntries(ACHIEVEMENTS.map(a=>[a.id,true]));
+  state.rewardedGrade=gradeIndex(currentGrade());
+  // 화면·저장은 게임 규칙에 영향을 주지 않으므로 측정에서만 생략합니다.
+  renderMarketBar=()=>{}; update=()=>{}; publishBreakingNews=()=>{}; saveGame=()=>{};
+  addLog=()=>{}; notify=()=>{}; updateFX=()=>{};
+  1;
+`);
+
+// ── 노동: 실제 쿨다운과 컨디션을 지키며 가장 높은 일자리를 성공 처리 ──
+function workIfPossible() {
+  if (g.run('totalAssetsKRW()') >= LABOR_TARGET) return false;
+  const r = g.run(`(()=>{
+    const l=ensureLabor();
+    const jobs=LABOR_JOBS.filter(j=>laborCareerLevel()>=j.req);
+    const job=jobs[jobs.length-1];
+    if(!job) return {worked:false};
+    const remain=laborRemaining(job);
+    if(remain>0) return {worked:false,wait:remain};
+    if(l.stamina<20 && Date.now()>=(+l.restAt||0)+30000){ restLabor(); }
+    laborSession={job,round:0,results:[{grade:'perfect'},{grade:'perfect'},{grade:'perfect'}],paid:false,accepting:true};
+    laborFinishShift();
+    return {worked:true,pay:state.cash,shifts:l.shifts};
+  })()`);
+  return !!r.worked;
+}
+
+function closeAll() {
+  return g.run(`(()=>{
+    let sold=0;
+    stocks.forEach(s=>{ const q=accountQty(s,state.tax.mode); if(q>0&&marketSellShares(s,q,state.tax.mode)) sold++; });
+    ensureShorts().slice().forEach(p=>coverShort(p.id,p.qty));
+    return {sold,shorts:ensureShorts().length,cash:state.cash};
+  })()`);
+}
+
+function choosePair() {
+  return g.run(`(()=>{
+    const list=stocks.filter(s=>!isIndexFund(s)&&s.group==='domestic'&&Array.isArray(s.hist)&&s.hist.length>10);
+    if(list.length<2) return null;
+    const rows=list.map(s=>{const at=Math.max(0,s.hist.length-1-${LOOKBACK});return {id:s.id,name:s.name,ret:s.price/s.hist[at]-1,price:s.price};});
+    rows.sort((a,b)=>a.ret-b.ret);
+    return ${SIGNAL === 'momentum'
+      ? "{long:rows[rows.length-1],short:rows[0]}"
+      : "{long:rows[0],short:rows[rows.length-1]}"};
+  })()`);
+}
+
+function enterPair(pair) {
+  return g.run(`(()=>{
+    if(!state.marketOpen) return {skipped:'closed'};
+    const long=stock('${pair.long.id}'), short=stock('${pair.short.id}');
+    if(!long||!short) return {skipped:'missing'};
+    let q=0;
+    if('${MODE}'!=='long'){
+      // 숏을 먼저 열어 대금을 확보한 뒤, 그 현금으로 롱을 삽니다. 둘 다 실제 주문 경로입니다.
+      const avail=availableShortMarginKRW();
+      q=Math.floor(avail/(short.price*0.3));
+      if(q<=0) return {skipped:'margin'};
+      shortStock(short.id,q);
+    }
+    let qty=0;
+    if('${MODE}'!=='short'){
+      const cash=Math.max(0,state.cash);
+      qty=Math.floor(cash/(long.price*(1+stockFeeRate())));
+      if(qty>0) marketBuyShares(long,qty,state.tax.mode);
+    }
+    return {long:long.name,longRet:${pair.long.ret},short:short.name,shortRet:${pair.short.ret},qty,shortQty:q,cash:state.cash};
+  })()`);
+}
+
+let total = 0;
+let last = 0;
+let peak = 0;
+let trades = 0;
+let laborMinutes = 0;
+let reachedAt = null;
+const started = Date.now();
+const maxLoops = Math.round(MAX_HOURS * 3600);
+
+for (let i = 1; i <= maxLoops; i++) {
+  nowMs += 1000;
+  g.run('gameLoop(); 1');
+
+  // 초반 종잣돈: 100만원에 닿을 때까지만 노동합니다.
+  if (total < LABOR_TARGET && i % 1 === 0) workIfPossible();
+
+  // 목표 돌파는 1초 단위로 확인합니다(포지션 평가액 포함).
+  if (i % 5 === 0) {
+    total = g.run('totalAssetsKRW()');
+    peak = Math.max(peak, total);
+    if (total >= TARGET) { reachedAt = i; break; }
+  }
+
+  if (i % INTERVAL === 0 && g.run('state.marketOpen')) {
+    closeAll();
+    const pair = choosePair();
+    if (pair) {
+      const result = enterPair(pair);
+      if (!result.skipped) trades++;
+    }
+    total = g.run('totalAssetsKRW()');
+    peak = Math.max(peak, total);
+  }
+
+  if (i % 600 === 0) {
+    total = g.run('totalAssetsKRW()');
+    peak = Math.max(peak, total);
+    const mins = i / 60;
+    if (mins - last >= 10 || total >= TARGET) {
+      console.log(`${String(Math.floor(mins/60)).padStart(2,'0')}:${String(Math.floor(mins%60)).padStart(2,'0')}  순자산 ${fmt(total)}  거래 ${trades}  고점 ${fmt(peak)}`);
+      last = mins;
+    }
+  }
+}
+
+const end = g.run(`({total:totalAssetsKRW(),cash:state.cash,stock:stockValueKRW(),shorts:ensureShorts().length,shortPnl:shortValueKRW(),loan:state.loan||0,labor:state.labor.shifts,grade:currentGrade()})`);
+function fmt(n) {
+  n = Math.round(+n || 0);
+  if (Math.abs(n) >= 1e12) return (n/1e12).toFixed(3) + '조';
+  if (Math.abs(n) >= 1e8) return (n/1e8).toFixed(1) + '억';
+  if (Math.abs(n) >= 1e4) return Math.round(n/1e4).toLocaleString('ko-KR') + '만';
+  return n.toLocaleString('ko-KR');
+}
+console.log('---');
+console.log(`설정: 최대 ${MAX_HOURS}시간 · ${SPEED}배속 · ${INTERVAL}초 간격 · ${LOOKBACK}초 룩백 · ${MODE}/${SIGNAL} · 목표 ${fmt(TARGET)}`);
+console.log(`노동 ${end.labor}회 · 롱숏 진입 ${trades}회 · 대출 ${fmt(end.loan)} · 등급 ${end.grade}`);
+console.log(`최종 순자산 ${fmt(end.total)} (현금 ${fmt(end.cash)} · 주식 ${fmt(end.stock)} · 공매도 평가 ${fmt(end.shortPnl)})`);
+if (reachedAt) {
+  const sec = reachedAt;
+  console.log(`도달: 실제 ${Math.floor(sec/3600)}시간 ${Math.floor(sec%3600/60)}분 ${sec%60}초 (${(sec/3600).toFixed(2)}시간)`);
+} else {
+  console.log('도달 실패');
+}
