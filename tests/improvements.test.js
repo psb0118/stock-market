@@ -198,6 +198,60 @@ const g = createGame();
     return {matured:d.matured, bonus:rep.maturityBonus, amount:d.amount};
   })()`);
   check('오프라인 중 만기 보너스 지급', maturity.matured === true && maturity.bonus > 0, JSON.stringify(maturity));
+
+  // 자동 적립이 오프라인 중 예금을 사면, 복귀 정산이 최종 잔액으로 이자를 계산해
+  // 산 시점 이전 기간까지 이자를 주던 문제를 재현합니다.
+  const autoDeposit = g.run(`(()=>{
+    clearGame(true); state.cash=10000000; state.usd=0; state.loan=0;
+    stocks.forEach(s=>{s.own=0;});
+    products.forEach(p=>{p.amount=0;p.rate=0;p.startedAt=null;p.matured=false;});
+    state.estate={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}}; state.company=null; state.bonds={qty:0,avg:0};
+    state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true]));
+    state.rewardedGrade=99; state.marketSeconds=0;
+    state.autoIncome={mode:'auto',pending:0,detail:{},skipped:0};
+    state.auto={enabled:true,autoSell:false,takeProfit:0,stopLoss:0,every:60,stockPct:0,minCash:0,goldPct:0,estatePct:0};
+    state.lastSeen=Date.now()-600*1000;
+    const rep=applyOfflineProgress();
+    const dep=products.find(p=>p.amount>0);
+    const periods=dep?Math.max(0,Math.floor((rep.sec-60)/15)+1):0;
+    let amount=10000000, expected=0;
+    if(dep){
+      for(let i=0;i<periods;i++) amount+=effectiveDepositPrincipal(amount)*dep.rate*INTEREST_PERIOD;
+      expected=amount-10000000;
+    }
+    return {sec:rep.sec, interest:rep.interest, expected, amount:dep?dep.amount:0, periods, rate:dep?dep.rate:0, cash:state.cash};
+  })()`);
+  check('자동 적립 예금은 매수 시점 이후만 이자 정산',
+    autoDeposit.interest > 0 && Math.abs(autoDeposit.interest - autoDeposit.expected) < 1 &&
+    Math.abs(autoDeposit.amount - (10000000 + autoDeposit.expected)) < 1,
+    JSON.stringify(autoDeposit));
+
+  // 부동산도 180초에 처음 매수하므로 600초 정산에서 10회가 아니라 8회만 임대료가 붙어야 합니다.
+  const autoEstate = g.run(`(()=>{
+    clearGame(true); state.cash=1000000000; state.usd=0; state.loan=0;
+    stocks.forEach(s=>{s.own=0;});
+    products.forEach(p=>{p.amount=0;p.rate=0;p.startedAt=null;p.matured=false;});
+    state.estate={}; state.altPrices={}; state.estateDev={};
+    state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}}; state.company=null; state.bonds={qty:0,avg:0};
+    state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true]));
+    state.rewardedGrade=99; state.marketSeconds=0;
+    state.autoIncome={mode:'auto',pending:0,detail:{},skipped:0};
+    state.auto={enabled:true,autoSell:false,takeProfit:0,stopLoss:0,every:180,stockPct:0,minCash:0,goldPct:0,estatePct:100};
+    state.lastSeen=Date.now()-600*1000;
+    const realEstatePrice=estatePrice;
+    estatePrice=()=>100000000;
+    try{
+      const rep=applyOfflineProgress();
+      const entry=Object.entries(state.estate).find(([,h])=>h&&h.qty>0);
+      const id=entry?entry[0]:null, h=entry?entry[1]:null;
+      const e=id?ESTATES.find(x=>x.id===id):null;
+      const expected=h?h.qty*100000000*e.rent*rebirthBonus("estate",.04)*8:0;
+      return {sec:rep.sec, rent:rep.rent, expected, qty:h?h.qty:0, id, cash:state.cash};
+    } finally { estatePrice=realEstatePrice; }
+  })()`);
+  check('자동 적립 부동산은 매수 시점 이후만 임대료 정산',
+    autoEstate.qty === 1 && autoEstate.rent > 0 && Math.abs(autoEstate.rent - autoEstate.expected) < 1,
+    JSON.stringify(autoEstate));
 }
 
 // ── 5. 자산배분 코치 ────────────────────────────────────────
