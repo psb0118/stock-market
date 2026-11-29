@@ -231,6 +231,21 @@ const g = createGame();
     repaired.base === repaired.expected && repaired.price === repaired.expectedPrice,
     JSON.stringify(repaired));
 
+  // 클라우드·파일처럼 외부에서 불러온 저장도 같은 복구 안내를 거쳐야 합니다.
+  const external = g.run(`(()=>{
+    try{ closeModal(); }catch(e){}
+    pendingImport={version:SAVE_VERSION,state:{cash:1e16}};
+    applyPendingImport();
+    const root=document.getElementById("modalRoot");
+    const out={title:(root.innerHTML||"").includes("자산 폭주 복구"), paused:state.paused, cleared:pendingImport===null};
+    closeModal();
+    out.resumed=state.paused;
+    return out;
+  })()`);
+  check('외부 저장의 자산 폭주도 복구 안내',
+    external.title && external.cleared && external.paused && !external.resumed,
+    JSON.stringify(external));
+
   const tax = g.run(`(()=>{
     clearGame(true); state.cash=2000000000;
     state.realizedYTD=0; state.taxedProfit=0; state.tax.carryLossBase=0;

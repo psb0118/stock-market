@@ -5253,7 +5253,11 @@ function applyPendingImport(){
   try{
     snapshotSave("import");
     applySaveData(data);
-    saveGame(); banking(); fxPage(); portfolio(); update();
+    const recovering=openRunawayRecovery();
+    banking(); fxPage(); portfolio(); update();
+    // 폭주한 파일은 복구 안내를 먼저 보여 주고, 저장을 덮어쓰지 않습니다.
+    if(recovering) return;
+    saveGame();
     closeModal();
     addLog("저장 파일을 불러왔습니다.");
     if(lastSaveFixReport.length){
@@ -5967,10 +5971,15 @@ async function firebaseDownload(){
     const snap=await api.db.getDoc(api.db.doc(fbDb,"saves",fbUser.uid));
     if(!snap.exists()||!snap.data()||!snap.data().save) throw Object.assign(new Error("no_save"),{code:"no_save"});
     applySaveData(snap.data().save);
-    saveGame(); banking(); fxPage(); news(); portfolio(); update(); updateBell(); updateSpeedUI();
-    notify("system","클라우드 복원","Google 계정 저장을 불러왔습니다.");
-    trackEvent("cloud_restore");
-    fbLastError=null; fbAutoPaused=false;
+    const recovering=openRunawayRecovery();
+    banking(); fxPage(); news(); portfolio(); update(); updateBell(); updateSpeedUI();
+    fbLastError=null; fbAutoPaused=recovering;
+    // 복구를 기다리는 동안 오염된 클라우드 저장을 다시 올리지 않습니다.
+    if(!recovering){
+      saveGame();
+      notify("system","클라우드 복원","Google 계정 저장을 불러왔습니다.");
+      trackEvent("cloud_restore");
+    }
   }catch(e){
     if(e&&e.code==="no_save"){ alert("Google 계정에 저장된 진행이 아직 없습니다.\n먼저 '클라우드에 저장'을 눌러 주세요."); }
     else if(saveStaleRebirth(e)){ alert(SAVE_STALE_REBIRTH_MSG); }
@@ -6025,9 +6034,14 @@ async function fbResolveUseCloud(){
   try{
     applySaveData(c.save);
     state.revision=Math.max(c.remoteRev, c.localRev)+1;
-    fbConflict=null; fbSyncRev=c.remoteRev; fbAutoPaused=false;
-    saveGame(); banking(); fxPage(); news(); portfolio(); update(); updateBell(); updateSpeedUI();
-    notify("system","클라우드 복원",`클라우드 기록(${won(c.remoteScore)})을 불러왔습니다.`);
+    fbConflict=null; fbSyncRev=c.remoteRev;
+    const recovering=openRunawayRecovery();
+    fbAutoPaused=recovering;
+    banking(); fxPage(); news(); portfolio(); update(); updateBell(); updateSpeedUI();
+    if(!recovering){
+      saveGame();
+      notify("system","클라우드 복원",`클라우드 기록(${won(c.remoteScore)})을 불러왔습니다.`);
+    }
   }catch(e){ alert(saveStaleRebirth(e)?SAVE_STALE_REBIRTH_MSG:"복원하지 못했습니다: "+firebaseErrorCode(e)); }
   try{ settingsPage(); }catch(e){}
 }
@@ -6060,9 +6074,14 @@ async function fbRestoreSnapshot(id){
     if(!snap.exists()||!snap.data()||!snap.data().save) throw Object.assign(new Error("no_save"),{code:"no_save"});
     const at=+snap.data().at||Date.now();
     applySaveData(snap.data().save);
-    fbConflict=null; fbAutoPaused=false;
-    saveGame(); banking(); fxPage(); news(); portfolio(); update(); updateBell(); updateSpeedUI(); settingsPage();
-    notify("system","백업 복원",`${new Date(at).toLocaleString("ko-KR")} 백업을 불러왔습니다.`);
+    fbConflict=null;
+    const recovering=openRunawayRecovery();
+    fbAutoPaused=recovering;
+    banking(); fxPage(); news(); portfolio(); update(); updateBell(); updateSpeedUI(); settingsPage();
+    if(!recovering){
+      saveGame();
+      notify("system","백업 복원",`${new Date(at).toLocaleString("ko-KR")} 백업을 불러왔습니다.`);
+    }
   }catch(e){ alert(saveStaleRebirth(e)?SAVE_STALE_REBIRTH_MSG:"백업을 복원하지 못했습니다: "+firebaseErrorCode(e)); }
 }
 function firebasePanelHtml(){
@@ -7185,8 +7204,13 @@ function restoreLatestBackup(){
   if(!confirm(`${new Date(+last.at).toLocaleString("ko-KR")} 시점의 저장으로 되돌릴까요?\n지금 진행은 사라집니다.`)) return;
   try{
     applySaveData(JSON.parse(last.data));
-    saveGame(); banking(); fxPage(); portfolio(); update();
-    notify("system","백업 복원",`${new Date(+last.at).toLocaleString("ko-KR")} 백업을 불러왔습니다.`+(lastSaveFixReport.length?` · 값 ${lastSaveFixReport.length}개 보정`:""));
+    const recovering=openRunawayRecovery();
+    banking(); fxPage(); portfolio(); update();
+    if(!recovering){
+      fbAutoPaused=false;
+      saveGame();
+      notify("system","백업 복원",`${new Date(+last.at).toLocaleString("ko-KR")} 백업을 불러왔습니다.`+(lastSaveFixReport.length?` · 값 ${lastSaveFixReport.length}개 보정`:""));
+    }
   } catch(e) {
     alert(saveStaleRebirth(e)?SAVE_STALE_REBIRTH_MSG:"백업을 복원하지 못했습니다.");
   }
@@ -7233,7 +7257,12 @@ function restoreBackupIndex(i){
   if(!confirm(`${new Date(+b.at).toLocaleString("ko-KR")} 시점으로 되돌릴까요?\n지금 진행은 사라집니다.`)) return;
   try{
     applySaveData(JSON.parse(b.data));
-    saveGame(); banking(); fxPage(); portfolio(); update();
+    const recovering=openRunawayRecovery();
+    banking(); fxPage(); portfolio(); update();
+    // 폭주한 백업이면 복구 안내를 닫지 않고 그대로 보여 줍니다.
+    if(recovering) return;
+    fbAutoPaused=false;
+    saveGame();
     notify("system","백업 복원",`${new Date(+b.at).toLocaleString("ko-KR")} 백업을 불러왔습니다.`+(lastSaveFixReport.length?` · 값 ${lastSaveFixReport.length}개 보정`:""));
     closeModal();
   } catch(e) {
@@ -7268,6 +7297,7 @@ function saneBackupIndex(){
 function resetRunawayEconomy(){
   if(!confirm("현재 진행을 버리고 새로 시작할까요? 업적·환생 업그레이드는 유지됩니다.")) return;
   resetRunForRebirth();
+  fbAutoPaused=false; // 초기화한 정상 진행부터 다시 클라우드에 저장합니다.
   saveGame(); update(); show('dashboard');
   closeModal();
   notify("system","진행 초기화","자산 폭주 오류가 있던 진행을 새로 시작했습니다.");
@@ -7275,7 +7305,10 @@ function resetRunawayEconomy(){
 function openRunawayRecovery(){
   if(!runawayEconomy()) return false;
   runawayRecoveryPaused=true;
-  state.paused=true; updateSpeedUI();
+  state.paused=true;
+  // 복구를 고르기 전에는 오염된 진행이 클라우드로 다시 올라가지 않게 자동 저장을 멈춥니다.
+  fbAutoPaused=true;
+  updateSpeedUI();
   const list=saveBackupList(), idx=saneBackupIndex(), b=idx>=0?list[idx]:null;
   openModal("자산 폭주 복구",`
     <p style="font-size:13px">저장된 자산이 정상 범위(1,000조)를 넘었습니다. 부동산 개발 시세가 15초마다 복리로 곱해지던 오류로 생긴 값입니다.</p>
