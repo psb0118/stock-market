@@ -13,7 +13,7 @@ const data = g.run(`(()=>{
     const net=expectedRent-e.upkeep;
     let devCost=0;
     for(let lv=0;lv<5;lv++) devCost+=Math.round(e.price*(1+ESTATE_DEV_VALUE_RATE*lv)*ESTATE_DEV_COST_RATE);
-    return {id:e.id,name:e.name,rent:e.rent,upkeep:e.upkeep,net,netPay:e.price*net,payback:net>0?60/net/3600:Infinity,devCost,devValue:e.price*ESTATE_DEV_VALUE_RATE*5,devRent:e.price*e.rent*ESTATE_DEV_RENT_RATE*5*(1-(e.id==="shop"?SHOP_VACANCY_RATE*(1-SHOP_VACANCY_MULT):0)),vacancy:e.id==="shop"?SHOP_VACANCY_RATE:0};
+    return {id:e.id,name:e.name,rent:e.rent,upkeep:e.upkeep,net,netPay:e.price*net,payback:net>0?60/net/3600:Infinity,devCost,devValue:e.price*ESTATE_DEV_VALUE_RATE*5,devRent:e.price*e.rent*ESTATE_DEV_RENT_RATE*5*estateVacancyMultiplier(e,true),vacancy:e.id==="shop"?SHOP_VACANCY_RATE:0};
   });
   let cumulative=0;
   const levels=COMPANY_LEVELS.map((d,i)=>{

@@ -33,6 +33,18 @@ const g = createGame();
   })()`);
   check('공매도 진입 시 대차료가 한 번 부과', Math.abs(r.paid - r.expected) < 1e-6 && r.shorts === 1, JSON.stringify(r));
   check('대차료는 매도 대금에서 차감되고 대출로 넘어가지 않음', r.loan === 0, r.loan);
+
+  const rejected = g.run(`(()=>{
+    clearGame(true);
+    state.cash=0; state.usd=0; state.marketOpen=true; state.marketSeconds=100;
+    const s=stock('future_ai'); s.price=100000;
+    state.shorts=[{id:'rj',stockId:s.id,qty:10,entry:s.price,margin:300000,at:0}];
+    state.feesTotal=0; state.impactPaid=0;
+    coverShort('rj',10,false);
+    return {fees:state.feesTotal,impact:state.impactPaid,shorts:ensureShorts().length};
+  })()`);
+  check('현금 부족으로 거부된 환매는 비용을 기록하지 않음',
+    rejected.fees === 0 && rejected.impact === 0 && rejected.shorts === 1, JSON.stringify(rejected));
 }
 
 // ── 시장 충격: 100억 미만 0, 이상만 부과 ─────────────

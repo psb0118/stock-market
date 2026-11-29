@@ -1682,19 +1682,12 @@ function shortLiabilityKRW(){
     return a + Math.max(0,+s.price||0)*Math.max(0,+p.qty||0)*(isForeignStock(s)?fx.usd:1);
   },0);
 }
-// 공매도 명목가치(현재가 기준). 대차료와 총노출 계산에 씁니다.
-function shortNotionalKRW(){
-  return (Array.isArray(state.shorts)?state.shorts:[]).reduce((a,p)=>{
-    const s=stock(p.stockId); if(!s) return a;
-    return a + Math.max(0,+s.price||0)*Math.max(0,+p.qty||0)*(isForeignStock(s)?fx.usd:1);
-  },0);
-}
 // 진입 전 경고용 총노출(롱+숏)과 고점 대비 낙폭입니다.
 function tradingExposure(){
   const net=Math.max(1,netAssetsKRW());
-  const long=stockValueKRW(), short=shortNotionalKRW();
+  const long=stockValueKRW(), short=shortLiabilityKRW();
   const peak=Math.max(net,+state.peakNet||0);
-  return {long,short,gross:long+short,net,ratio:(long+short)/net,drawdown:peak>0?Math.max(0,(peak-net)/peak):0};
+  return {long,short,net,ratio:(long+short)/net,drawdown:peak>0?Math.max(0,(peak-net)/peak):0};
 }
 // 대형 주문의 시장 충격 비율. 100억원 미만은 0이라 소액 거래·테스트에는 영향이 없습니다.
 function marketImpactRate(s,valueKRW){
@@ -2994,7 +2987,7 @@ function shortStock(stockId,qty){
   if(qty<=0) return alert("공매도 수량을 입력해 주세요.");
   const foreign=isForeignStock(s);
   const valueKRW=s.price*qty*(foreign?fx.usd:1);
-  const projectedExposure=(stockValueKRW()+shortNotionalKRW()+valueKRW)/Math.max(1,netAssetsKRW());
+  const projectedExposure=(stockValueKRW()+shortLiabilityKRW()+valueKRW)/Math.max(1,netAssetsKRW());
   const cap=Math.max(0,+state.riskCap||0);
   if(cap>0 && projectedExposure>cap) return alert(`설정한 최대 총노출 ${cap}배를 넘습니다. 진입 후 ${projectedExposure.toFixed(1)}배 · 현재 ${tradingExposure().ratio.toFixed(1)}배.`);
   const marginNeed=valueKRW*0.3;
@@ -3023,9 +3016,9 @@ function coverShort(id,qty,force){
   const foreign=isForeignStock(s);
   const impact=marketImpactRate(s,s.price*qty*(foreign?fx.usd:1));
   const cost=s.price*qty*(1+stockFeeRate()+impact);
+  if(!force && (foreign ? state.usd<cost : state.cash<cost)) return alert("환매에 필요한 현금이 부족합니다.");
   state.feesTotal=(state.feesTotal||0)+(s.price*qty*(foreign?fx.usd:1))*stockFeeRate();
   state.impactPaid=(+state.impactPaid||0)+(s.price*qty*(foreign?fx.usd:1))*impact;
-  if(!force && (foreign ? state.usd<cost : state.cash<cost)) return alert("환매에 필요한 현금이 부족합니다.");
   if(foreign){
     if(state.usd<cost){
       const need=(cost-state.usd)*fx.usd;
