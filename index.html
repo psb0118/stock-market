@@ -1104,7 +1104,7 @@ const BANKS=[
 // 부동산: 가격 변동 · 월세 수익 · 유지비
 const ESTATES=[
 {id:"apt",name:"도심 아파트",price:300000000,vol:.012,rent:.0007,upkeep:.00016,desc:"안정적인 임대 수요"},
-{id:"shop",name:"번화가 상가",price:180000000,vol:.015,rent:.0010,upkeep:.00024,desc:"높은 임대료, 높은 공실 위험"},
+{id:"shop",name:"번화가 상가",price:180000000,vol:.015,rent:.0009,upkeep:.00024,desc:"높은 임대료, 높은 공실 위험"},
 {id:"office",name:"오피스 빌딩",price:600000000,vol:.009,rent:.00084,upkeep:.00020,desc:"큰 자본, 안정적 현금흐름"},
 {id:"land",name:"개발 예정지",price:120000000,vol:.020,rent:.0003,upkeep:.00008,desc:"시세 차익 기대, 임대 수익 낮음"}
 ];
@@ -1144,22 +1144,22 @@ const COMPANY_LEVELS=[
 ];
 // 인수 대상: 가치 상승(이득)과 함께 매출·이익 기여, 유지비·가치 변동성(위협)이 붙습니다.
 const RIVALS=[
-{id:"r1",name:"경쟁사 알파",cost:120000000,boost:150000000,rev:3000000,profit:900000,upkeep:300000,risk:.02,
- benefit:"기업 가치 +1.5억 · 매출 +3백만/30초",threat:"유지비 30만원/30초 · 가치 변동성 +2%p"},
-{id:"r2",name:"경쟁사 베타",cost:300000000,boost:400000000,rev:7000000,profit:2200000,upkeep:800000,risk:.03,
- benefit:"기업 가치 +4억 · 매출 +7백만/30초",threat:"유지비 80만원/30초 · 가치 변동성 +3%p"},
-{id:"r3",name:"경쟁사 감마",cost:800000000,boost:1200000000,rev:18000000,profit:6000000,upkeep:2400000,risk:.04,
- benefit:"기업 가치 +12억 · 매출 +1.8천만/30초",threat:"유지비 240만원/30초 · 가치 변동성 +4%p"},
-{id:"r4",name:"동네 상권 체인",cost:60000000,boost:70000000,rev:1500000,profit:450000,upkeep:120000,risk:.02,
- benefit:"기업 가치 +7천만 · 매출 +1.5백만/30초",threat:"유지비 12만원/30초 · 가치 변동성 +2%p"},
-{id:"r5",name:"온라인 쇼핑몰",cost:220000000,boost:280000000,rev:6000000,profit:1800000,upkeep:700000,risk:.035,
- benefit:"기업 가치 +2.8억 · 매출 +6백만/30초",threat:"유지비 70만원/30초 · 가치 변동성 +3.5%p"},
-{id:"r6",name:"물류 스타트업",cost:500000000,boost:700000000,rev:12000000,profit:3000000,upkeep:1900000,risk:.045,
- benefit:"기업 가치 +7억 · 매출 +1.2천만/30초",threat:"유지비 190만원/30초 · 가치 변동성 +4.5%p"},
-{id:"r7",name:"핀테크 유니콘",cost:1500000000,boost:2300000000,rev:35000000,profit:11000000,upkeep:5200000,risk:.05,
- benefit:"기업 가치 +23억 · 매출 +3.5천만/30초",threat:"유지비 520만원/30초 · 가치 변동성 +5%p"},
-{id:"r8",name:"글로벌 지주사",cost:3200000000,boost:5200000000,rev:80000000,profit:26000000,upkeep:12000000,risk:.06,
- benefit:"기업 가치 +52억 · 매출 +8천만/30초",threat:"유지비 1,200만원/30초 · 가치 변동성 +6%p"}
+{id:"r1",name:"경쟁사 알파",cost:165000000,boost:150000000,rev:3000000,profit:900000,upkeep:180000,risk:.02,
+ benefit:"기업 가치 +1.5억 · 매출 +3백만/30초",threat:"유지비 18만원/30초 · 가치 변동성 +2%p"},
+{id:"r2",name:"경쟁사 베타",cost:440000000,boost:400000000,rev:7000000,profit:2200000,upkeep:440000,risk:.03,
+ benefit:"기업 가치 +4억 · 매출 +7백만/30초",threat:"유지비 44만원/30초 · 가치 변동성 +3%p"},
+{id:"r3",name:"경쟁사 감마",cost:1320000000,boost:1200000000,rev:18000000,profit:6000000,upkeep:1200000,risk:.04,
+ benefit:"기업 가치 +12억 · 매출 +1.8천만/30초",threat:"유지비 120만원/30초 · 가치 변동성 +4%p"},
+{id:"r4",name:"동네 상권 체인",cost:77000000,boost:70000000,rev:1500000,profit:450000,upkeep:90000,risk:.02,
+ benefit:"기업 가치 +7천만 · 매출 +1.5백만/30초",threat:"유지비 9만원/30초 · 가치 변동성 +2%p"},
+{id:"r5",name:"온라인 쇼핑몰",cost:308000000,boost:280000000,rev:6000000,profit:1800000,upkeep:360000,risk:.035,
+ benefit:"기업 가치 +2.8억 · 매출 +6백만/30초",threat:"유지비 36만원/30초 · 가치 변동성 +3.5%p"},
+{id:"r6",name:"물류 스타트업",cost:770000000,boost:700000000,rev:12000000,profit:3000000,upkeep:600000,risk:.045,
+ benefit:"기업 가치 +7억 · 매출 +1.2천만/30초",threat:"유지비 60만원/30초 · 가치 변동성 +4.5%p"},
+{id:"r7",name:"핀테크 유니콘",cost:2530000000,boost:2300000000,rev:35000000,profit:11000000,upkeep:2200000,risk:.05,
+ benefit:"기업 가치 +23억 · 매출 +3.5천만/30초",threat:"유지비 220만원/30초 · 가치 변동성 +5%p"},
+{id:"r8",name:"글로벌 지주사",cost:5720000000,boost:5200000000,rev:80000000,profit:26000000,upkeep:5200000,risk:.06,
+ benefit:"기업 가치 +52억 · 매출 +8천만/30초",threat:"유지비 520만원/30초 · 가치 변동성 +6%p"}
 ];
 // 공모주(IPO): 시장에 순차적으로 새 종목이 상장됩니다. 모두 원화 거래 종목입니다.
 const IPO_POOL=[
@@ -6646,14 +6646,14 @@ function rivalsSection(c){
   const rows=RIVALS.map(r=>{
     const done=!!owned[r.id];
     return `<div class="panel" style="margin-bottom:8px">
-      <div class="company-head" style="align-items:center"><div><b>${r.name}</b> <span class="pill">${won(r.cost)}</span></div><span class="pill">${done?"인수 완료":"미인수"}</span></div>
+      <div class="company-head" style="align-items:center"><div><b>${r.name}</b> <span class="pill">${won(r.cost)} · 프리미엄 ${((r.cost/r.boost-1)*100).toFixed(0)}%</span></div><span class="pill">${done?"인수 완료":"미인수"}</span></div>
       <p class="muted-sm" style="margin:6px 0"><b class="up">이득</b> ${r.benefit}</p>
       <p class="muted-sm" style="margin:0"><b class="down">위협</b> ${r.threat}</p>
       <div class="button-row" style="margin-top:8px"><button class="${done?"ghost":"buy"}" onclick="acquireRival('${r.id}')" ${done?"disabled":""}>${done?"인수 완료":"인수하기"}</button></div>
     </div>`;
   }).join("");
   return `<section class="section"><div class="section-head"><h3>인수합병</h3><span class="pill">유지비 ${won(totalUpkeep)}/30초 · 변동성 +${(totalRisk*100).toFixed(1)}%p</span></div>
-    <div class="notice">인수하면 기업 가치·매출·배당이 늘지만, <b>유지비</b>가 30초마다 현금에서 나가고 <b>기업 가치 변동성(위협)</b>도 커집니다. 현금이 부족하면 유지비 부족분은 대출로 전환됩니다.</div>
+    <div class="notice">인수 가격에는 기업 가치 대비 <b>프리미엄</b>이 붙어 인수 직후 순자산이 줄 수 있습니다. 인수하면 매출·배당이 늘지만, <b>유지비</b>가 30초마다 현금에서 나가고 <b>기업 가치 변동성(위협)</b>도 커집니다. 현금이 부족하면 유지비 부족분은 대출로 전환됩니다.</div>
     ${rows}</section>`;
 }
 function companyInfoHtml(c){
