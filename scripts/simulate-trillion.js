@@ -110,12 +110,37 @@ function enterPair(pair) {
   })()`);
 }
 
+// 총노출 = (롱 평가액 + 공매도 명목가) / 순자산.
+// 전략의 구조적 레버리지를 비교하는 값이라 차입·강제청산이 섞이기 전 첫 진입에서 한 번만 잡습니다.
+// (이후에는 증거금 대출로 배수가 수십 배까지 튀어 전략 비교가 무의미해집니다.)
+function measureExposure() {
+  return g.run(`(()=>{
+    const equity=Math.max(1,totalAssetsKRW());
+    const long=stockValueKRW();
+    const short=ensureShorts().reduce((a,p)=>{
+      const s=stock(p.stockId)||stock(p.id);
+      return a+(s?s.price*p.qty*(isForeignStock(s)?fx.usd:1):0);
+    },0);
+    return {long,short,ratio:(long+short)/equity};
+  })()`);
+}
+
 let total = 0;
 let last = 0;
 let peak = 0;
+let maxDrawdown = 0;
+let exposure = { ratio: 0, long: 0, short: 0 };
 let trades = 0;
 let laborMinutes = 0;
 let reachedAt = null;
+
+// 순자산을 갱신하며 고점 대비 최대 낙폭을 함께 기록합니다.
+function trackTotal() {
+  total = g.run('totalAssetsKRW()');
+  if (total > peak) peak = total;
+  if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - total) / peak);
+  return total;
+}
 const started = Date.now();
 const maxLoops = Math.round(MAX_HOURS * 3600);
 
@@ -128,9 +153,7 @@ for (let i = 1; i <= maxLoops; i++) {
 
   // 목표 돌파는 1초 단위로 확인합니다(포지션 평가액 포함).
   if (i % 5 === 0) {
-    total = g.run('totalAssetsKRW()');
-    peak = Math.max(peak, total);
-    if (total >= TARGET) { reachedAt = i; break; }
+    if (trackTotal() >= TARGET) { reachedAt = i; break; }
   }
 
   if (i % INTERVAL === 0 && g.run('state.marketOpen')) {
@@ -138,15 +161,16 @@ for (let i = 1; i <= maxLoops; i++) {
     const pair = choosePair();
     if (pair) {
       const result = enterPair(pair);
-      if (!result.skipped) trades++;
+      if (!result.skipped) {
+        trades++;
+        if (!exposure.ratio) exposure = measureExposure();
+      }
     }
-    total = g.run('totalAssetsKRW()');
-    peak = Math.max(peak, total);
+    trackTotal();
   }
 
   if (i % 600 === 0) {
-    total = g.run('totalAssetsKRW()');
-    peak = Math.max(peak, total);
+    trackTotal();
     const mins = i / 60;
     if (mins - last >= 10 || total >= TARGET) {
       console.log(`${String(Math.floor(mins/60)).padStart(2,'0')}:${String(Math.floor(mins%60)).padStart(2,'0')}  순자산 ${fmt(total)}  거래 ${trades}  고점 ${fmt(peak)}`);
@@ -159,7 +183,7 @@ for (let i = 1; i <= maxLoops; i++) {
 // 최종 순자산에 섞이지 않게 합니다. 목표 도달 시점의 평가액은 그대로 보존합니다.
 if (!reachedAt) {
   closeAll();
-  total = g.run('totalAssetsKRW()');
+  trackTotal();
 }
 
 const end = g.run(`({total:totalAssetsKRW(),cash:state.cash,stock:stockValueKRW(),shorts:ensureShorts().length,shortPnl:shortValueKRW(),loan:state.loan||0,labor:state.labor.shifts,grade:currentGrade()})`);
@@ -174,6 +198,7 @@ console.log('---');
 console.log(`설정: 최대 ${MAX_HOURS}시간 · ${SPEED}배속 · ${INTERVAL}초 간격 · ${LOOKBACK}초 룩백 · ${MODE}/${SIGNAL} · 목표 ${fmt(TARGET)}`);
 console.log(`노동 ${end.labor}회 · 롱숏 진입 ${trades}회 · 대출 ${fmt(end.loan)} · 등급 ${end.grade}`);
 console.log(`최종 순자산 ${fmt(end.total)} (현금 ${fmt(end.cash)} · 주식 ${fmt(end.stock)} · 공매도 평가 ${fmt(end.shortPnl)})`);
+console.log(`첫 진입 총노출 ${exposure.ratio.toFixed(2)}배 (롱 ${fmt(exposure.long)} · 숏 ${fmt(exposure.short)}) · 최대 낙폭 ${maxDrawdown >= 1 ? '100%+' : (maxDrawdown * 100).toFixed(1) + '%'}`);
 if (reachedAt) {
   const sec = reachedAt;
   console.log(`도달: 실제 ${Math.floor(sec/3600)}시간 ${Math.floor(sec%3600/60)}분 ${sec%60}초 (${(sec/3600).toFixed(2)}시간)`);
@@ -183,6 +208,6 @@ if (reachedAt) {
 if (JSON_OUT) {
   console.log('TRILLION_JSON ' + JSON.stringify({
     scenario: { maxHours: MAX_HOURS, interval: INTERVAL, lookback: LOOKBACK, mode: MODE, signal: SIGNAL, speed: SPEED, target: TARGET },
-    reached: !!reachedAt, seconds: reachedAt, peak, trades, end
+    reached: !!reachedAt, seconds: reachedAt, peak, trades, maxDrawdown, exposure, end
   }));
 }

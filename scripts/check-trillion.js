@@ -88,6 +88,19 @@ function fmtTotals(result) {
   return `최종 ${fmtMoney(total)} · 고점 ${fmtMoney(peak)} · 거래 ${result.trades || 0}회`;
 }
 
+function fmtExposure(result) {
+  const ratio = +((result.exposure || {}).ratio || 0);
+  return ratio > 0 ? `${ratio.toFixed(2)}배` : '-';
+}
+
+function fmtDrawdown(result) {
+  const dd = +result.maxDrawdown;
+  if (!Number.isFinite(dd) || dd <= 0) return '-';
+  // 순자산이 0 이하로 내려가면 고점 대비 100%를 넘는 숫자가 되므로 "100%+"로 줄여 씁니다.
+  if (dd >= 1) return '100%+';
+  return `${(dd * 100).toFixed(1)}%`;
+}
+
 if (process.argv.includes('--list')) {
   listScenarios();
   process.exit(0);
@@ -114,10 +127,10 @@ for (const scenario of scenarios) {
         failed++;
         console.log(`FAIL ${scenario.name}: 도달 시간이 허용 범위를 벗어났습니다 (${fmtTime(result.seconds)})`);
       } else {
-        console.log(`PASS ${scenario.name} [${scenario.role}]: ${fmtTime(result.seconds)} · ${fmtTotals(result)}`);
+        console.log(`PASS ${scenario.name} [${scenario.role}]: ${fmtTime(result.seconds)} · ${fmtTotals(result)} · 노출 ${fmtExposure(result)} · 낙폭 ${fmtDrawdown(result)}`);
       }
     } else {
-      console.log(`${result.reached ? 'REACH' : 'BENCH'} ${scenario.name} [${scenario.role}]: ${result.reached ? fmtTime(result.seconds) : '12시간 내 미도달'} · ${fmtTotals(result)}`);
+      console.log(`${result.reached ? 'REACH' : 'BENCH'} ${scenario.name} [${scenario.role}]: ${result.reached ? fmtTime(result.seconds) : '12시간 내 미도달'} · ${fmtTotals(result)} · 노출 ${fmtExposure(result)} · 낙폭 ${fmtDrawdown(result)}`);
     }
   } catch (e) {
     failed++;
@@ -127,11 +140,27 @@ for (const scenario of scenarios) {
 
 if (matrix && rows.length) {
   console.log('\n전략별 요약');
-  for (const { scenario, result } of rows) {
-    const total = +((result.end || {}).total || 0);
-    console.log(`- ${scenario.name} [${scenario.role}]: ${result.reached ? fmtTime(result.seconds) : '12시간 내 미도달'} · ${fmtMoney(total)}`);
-  }
-  console.log('\n※ 1조 목표는 고위험 시장중립 pair/contra 전용입니다.');
+  const header = ['전략', '역할', '도달', '최종 순자산', '고점', '총노출', '최대낙폭', '거래'];
+  const body = rows.map(({ scenario, result }) => [
+    scenario.name,
+    scenario.role,
+    result.reached ? fmtTime(result.seconds) : '12시간 내 미도달',
+    fmtMoney(+((result.end || {}).total || 0)),
+    fmtMoney(result.peak),
+    fmtExposure(result),
+    fmtDrawdown(result),
+    `${result.trades || 0}회`
+  ]);
+  // 한글·전각 문자는 터미널에서 2칸을 차지하므로 그 기준으로 너비를 맞춥니다.
+  const width = s => [...s].reduce((n, ch) => n + (/[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/.test(ch) ? 2 : 1), 0);
+  const widths = header.map((h, i) => Math.max(width(h), ...body.map(r => width(r[i]))));
+  const line = cells => cells.map((c, i) => c + ' '.repeat(widths[i] - width(c))).join('  ').trimEnd();
+  console.log(line(header));
+  console.log(widths.map(w => '-'.repeat(w)).join('  '));
+  for (const row of body) console.log(line(row));
+  console.log('\n※ 총노출 = 첫 진입 시 (롱 평가액 + 공매도 명목가) ÷ 순자산. 최대낙폭 = 고점 대비 최대 하락률.');
+  console.log('   낙폭 100%+ = 고점 대비 순자산이 0 이하로 내려간 경우입니다.');
+  console.log('※ 1조 목표는 고위험 시장중립 pair/contra 전용입니다.');
   console.log('   long/short/momentum은 위험·수익 비교용 벤치마크이며, 12시간 내 미도달이 정상입니다.');
 }
 if (failed) {
