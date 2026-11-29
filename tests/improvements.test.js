@@ -179,10 +179,10 @@ const g = createGame();
     state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true]));
     state.rewardedGrade=99; state.marketSeconds=60; state.logs=[];
     tickAlt();
-    return {cash:state.cash, log:state.logs.join('|')};
+    return {cash:state.cash, loan:state.loan, log:state.logs.join('|')};
   })()`);
   check('임대 유지비로 현금이 음수가 되지 않음', upkeep.cash >= 0, JSON.stringify(upkeep));
-  check('유지비 미납 안내', upkeep.log.includes('미납'), upkeep.log);
+  check('유지비 부족분 대출 전환 안내', upkeep.log.includes('대출') && upkeep.loan > 0, JSON.stringify(upkeep));
 
   const maturity = g.run(`(()=>{
     clearGame(true); state.cash=0; state.usd=0; state.loan=0;

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 후반 밸런스 · 접근성 · 온라인 부분 갱신 테스트.
- *  - 10억원 초과 자산 관리 수수료(구간별 계산·현금 한도·60초 주기)
+ *  - 10억원 초과 자산 관리 수수료(구간별 계산·현금 부족분 대출 전환·60초 주기)
  *  - 큰 글씨/색약 설정과 CSS 토큰
  *  - 페이지 구조 키가 같으면 전체 렌더 없이 data-live만 갱신
  * 실행: node tests/late-game.test.js
@@ -72,11 +72,11 @@ function createGame(options = {}) {
   check('수수료를 현금에서 차감', paid.p === 3472 && paid.after === paid.before - paid.p && paid.total === paid.p, JSON.stringify(paid));
 
   const short = g.run(`(()=>{
-    state.cash=1000; state.usd=1000000; state.wealthFeePaid=0; state.marketSeconds=660;
-    const p=chargeWealthFee();
-    return {p, cash:state.cash, total:state.wealthFeePaid};
+    state.cash=1000; state.usd=1000000; state.wealthFeePaid=0; state.loan=0; state.loanRate=0; state.marketSeconds=660;
+    const due=wealthFeeDue(); const p=chargeWealthFee();
+    return {due, p, cash:state.cash, total:state.wealthFeePaid, loan:state.loan, rate:state.loanRate};
   })()`);
-  check('현금이 부족하면 0원까지만 차감', short.p === 1000 && short.cash === 0 && short.total === 1000, JSON.stringify(short));
+  check('현금이 부족하면 낸 만큼만 차감하고 부족분은 대출', short.p === 1000 && short.cash === 0 && short.total === 1000 && short.loan === short.due - 1000 && short.rate === 0.08, JSON.stringify(short));
 
   const wiring = g.run(`(()=>{
     clearGame(true); state.cash=2000000000;
