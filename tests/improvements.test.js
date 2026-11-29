@@ -132,6 +132,74 @@ const g = createGame();
   check('리포트에 항목별 분해·시간당 수익', r.html.includes('항목별 분해') && r.html.includes('시간당'), r.html.length);
 }
 
+// ── 4-1. 오프라인 정산 중복·누락 방지 ────────────────────────
+{
+  const co = g.run(`(()=>{
+    clearGame(true); state.cash=0; state.usd=0; state.loan=0;
+    stocks.forEach(s=>{s.own=0;});
+    products.forEach(p=>{p.amount=0;p.rate=0;p.startedAt=null;p.matured=false;});
+    state.estate={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}}; state.bonds={qty:0,avg:0};
+    state.company={name:'테스트',level:1,valuation:10000000,book:10000000,revenue:1000000,profit:300000,payout:.3,upkeep:10000,risk:0,listed:null,acquired:{}};
+    state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true]));
+    state.rewardedGrade=99; state.marketSeconds=0;
+    state.autoIncome={mode:'auto',pending:0,detail:{},skipped:0};
+    replayOfflineMarket(600);
+    const afterReplay=state.cash;
+    const rep=offlineSettle(600,{idxBefore:marketIndex(),fxBefore:fx.usd,heldBefore:{}});
+    return {afterReplay, afterSettle:state.cash, companyPay:rep.companyPay, upkeep:rep.upkeep, expectedPay:1800000, expectedCash:1600000};
+  })()`);
+  check('오프라인 기업 배당은 한 번만, 유지비도 한 번만',
+    Math.abs(co.afterReplay) < 1 && Math.abs(co.afterSettle - co.expectedCash) < 1 && Math.abs(co.companyPay - co.expectedPay) < 1 && Math.abs(co.upkeep - 200000) < 1,
+    JSON.stringify(co));
+
+  const bond = g.run(`(()=>{
+    clearGame(true); state.cash=0; state.usd=0; state.loan=0;
+    stocks.forEach(s=>{s.own=0;});
+    products.forEach(p=>{p.amount=0;p.rate=0;p.startedAt=null;p.matured=false;});
+    state.estate={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}}; state.company=null;
+    state.bonds={qty:10,avg:BOND.face};
+    state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true]));
+    state.rewardedGrade=99; state.marketSeconds=0;
+    state.autoIncome={mode:'auto',pending:0,detail:{},skipped:0};
+    replayOfflineMarket(600);
+    const afterReplay=state.cash;
+    const rep=offlineSettle(600,{idxBefore:marketIndex(),fxBefore:fx.usd,heldBefore:{}});
+    return {afterReplay, afterSettle:state.cash, bondInterest:rep.bondInterest, expected:10*BOND.face*BOND.coupon*0.015*40};
+  })()`);
+  check('오프라인 채권 이자도 한 번 정산',
+    Math.abs(bond.afterReplay) < 1 && Math.abs(bond.bondInterest - bond.expected) < 1e-6 && Math.abs(bond.afterSettle - bond.expected) < 1,
+    JSON.stringify(bond));
+
+  const upkeep = g.run(`(()=>{
+    clearGame(true); state.cash=0; state.loan=0;
+    const id=ESTATES[0].id;
+    state.estate={[id]:{qty:1,avgBuy:ESTATES[0].price}};
+    state.altPrices={[id]:ESTATES[0].price}; state.estateDev={};
+    state.autoIncome={mode:'off',pending:0,detail:{},skipped:0};
+    state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true]));
+    state.rewardedGrade=99; state.marketSeconds=60; state.logs=[];
+    tickAlt();
+    return {cash:state.cash, log:state.logs.join('|')};
+  })()`);
+  check('임대 유지비로 현금이 음수가 되지 않음', upkeep.cash >= 0, JSON.stringify(upkeep));
+  check('유지비 미납 안내', upkeep.log.includes('미납'), upkeep.log);
+
+  const maturity = g.run(`(()=>{
+    clearGame(true); state.cash=0; state.usd=0; state.loan=0;
+    stocks.forEach(s=>{s.own=0;});
+    products.forEach(p=>{p.amount=0;p.rate=0;p.startedAt=null;p.matured=false;});
+    state.estate={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}}; state.company=null; state.bonds={qty:0,avg:0};
+    const d=product('deposit'); d.amount=1000000; d.rate=.01; d.startedAt=0; d.term=600; d.bonus=.002; d.matured=false;
+    state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true]));
+    state.rewardedGrade=99; state.marketSeconds=0;
+    state.autoIncome={mode:'auto',pending:0,detail:{},skipped:0};
+    replayOfflineMarket(600);
+    const rep=offlineSettle(600,{idxBefore:marketIndex(),fxBefore:fx.usd,heldBefore:{}});
+    return {matured:d.matured, bonus:rep.maturityBonus, amount:d.amount};
+  })()`);
+  check('오프라인 중 만기 보너스 지급', maturity.matured === true && maturity.bonus > 0, JSON.stringify(maturity));
+}
+
 // ── 5. 자산배분 코치 ────────────────────────────────────────
 {
   const r = g.run(`(()=>{

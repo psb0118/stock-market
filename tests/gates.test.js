@@ -77,6 +77,17 @@ const g = createGame();
     return {blockDeal:!!r.blockDeal, net:r.net, cash:state.cash, fee:stockFeeRate()};
   })()`);
   check('1억 이상 블록딜 우대 적용', open.blockDeal === true && open.net > 0, JSON.stringify(open));
+
+  // 해외 주식 매도 대금은 달러지만 블록딜 기준·환급은 원화로 환산해야 합니다.
+  const foreign = g.run(`(()=>{
+    clearGame(true); state.cash=200000000; state.usd=0; fx.usd=1000; state.tax.mode='general';
+    stocks.forEach(s=>{s.own=0;});
+    const s=stock('nova_sys'); s.price=10000; s.own=1000; s.avgBuy=10000;
+    addTaxLot(s,1000,10000,'general');
+    const r=executeSellAll();
+    return {blockDeal:!!r.blockDeal, net:r.net, cash:state.cash, usd:state.usd};
+  })()`);
+  check('해외 주식 블록딜도 원화 기준으로 판정', foreign.blockDeal === true && foreign.net > 1000000000, JSON.stringify(foreign));
 }
 
 // ── 하루 배당 1.5% · DRIP ────────────────────────────────
