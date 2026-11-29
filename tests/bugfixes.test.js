@@ -116,5 +116,42 @@ const g = createGame();
   check('증거금 차감 후 여유 증거금 0', r.available === 0, JSON.stringify(r));
 }
 
+// 6. 일부 환매 시 잠긴 증거금도 남은 수량만큼 해제
+{
+  const r = g.run(`(()=>{
+    clearGame(true);
+    state.cash=100000000; state.usd=0; state.loan=0; state.marketOpen=true;
+    state.marketSeconds=100; state.settings.confirmTrades=false; state.shorts=[];
+    const s=stock('future_ai'); s.price=100000;
+    shortStock(s.id,1000); // 1억 포지션, 증거금 3,000만원
+    const id=ensureShorts()[0].id;
+    const before={qty:ensureShorts()[0].qty,margin:ensureShorts()[0].margin};
+    coverShort(id,400);
+    const after={qty:ensureShorts()[0].qty,margin:ensureShorts()[0].margin,held:shortMarginHeldKRW()};
+    return {before,after};
+  })()`);
+  check('부분 환매 후 수량 감소', r.after.qty === 600 && r.before.qty === 1000, JSON.stringify(r));
+  check('부분 환매 후 증거금 비례 해제', Math.abs(r.after.margin - r.before.margin * 0.6) < 1 && Math.abs(r.after.held - r.after.margin) < 1, JSON.stringify(r));
+}
+
+// 7. 오프라인·일시정지 중에도 실제 시간 기준으로 노동 컨디션 회복
+{
+  const r = g.run(`(()=>{
+    clearGame(true);
+    const l=ensureLabor(); l.stamina=50; l.skills={focus:0,stamina:0,service:0}; l.recoverAt=Date.now()-60000;
+    const rep=offlineSettle(60,{idxBefore:marketIndex(),fxBefore:fx.usd,heldBefore:{}});
+    return {stamina:l.stamina,recovered:rep.laborRecovered,recoverAt:l.recoverAt};
+  })()`);
+  check('오프라인 정산에 노동 컨디션 회복 반영', r.recovered === 8 && r.stamina === 58, JSON.stringify(r));
+
+  const paused = g.run(`(()=>{
+    clearGame(true);
+    const l=ensureLabor(); l.stamina=50; l.skills={focus:0,stamina:0,service:0}; l.recoverAt=Date.now()-15000;
+    state.paused=true; refreshLaborUI();
+    return {stamina:l.stamina,recovered:l.stamina-50};
+  })()`);
+  check('일시정지 중 UI 갱신으로 노동 컨디션 회복', paused.recovered === 2 && paused.stamina === 52, JSON.stringify(paused));
+}
+
 console.log(`\n== ${pass}/${pass + fail} passed ==`);
 if (fail) process.exit(1);

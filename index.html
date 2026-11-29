@@ -2672,6 +2672,8 @@ function workLabor(id){
   return laborStartShift(job);
 }
 function refreshLaborUI(){
+  // 일시정지 중이거나 화면 갱신만 도는 동안에도 실제 시간 기준 회복을 반영합니다.
+  recoverLaborCondition();
   const l=ensureLabor();
   document.querySelectorAll("[data-labor-btn]").forEach(btn=>{
     const job=laborJob(btn.dataset.laborBtn); if(!job) return;
@@ -2927,6 +2929,7 @@ function coverShort(id,qty,force){
   const pos=ensureShorts().find(p=>p.id===id); if(!pos) return;
   const s=stock(pos.stockId); if(!s) return;
   qty=Math.min(Math.floor(+qty||pos.qty)||pos.qty,pos.qty);
+  const beforeQty=pos.qty;
   const foreign=isForeignStock(s);
   const cost=s.price*qty*(1+stockFeeRate());
   if(!force && (foreign ? state.usd<cost : state.cash<cost)) return alert("환매에 필요한 현금이 부족합니다.");
@@ -2946,7 +2949,10 @@ function coverShort(id,qty,force){
   const pnlKRW=foreign?pnl*fx.usd:pnl;
   state.shortRealized=(state.shortRealized||0)+pnlKRW;
   pos.qty-=qty;
+  // 일부만 환매하면 잠긴 증거금도 남은 수량 비율만큼만 유지합니다.
+  // 전액 환매하지 않았는데 증거금을 전부 잡아 두면 추가 공매도 여유가 과소 계산됩니다.
   if(pos.qty<=0) state.shorts=ensureShorts().filter(p=>p.id!==id);
+  else if(beforeQty>0) pos.margin=Math.max(0,(+pos.margin||0)*(pos.qty/beforeQty));
   addLog(`${force?"⚠️ 강제 청산":"🔺 공매도 환매"}: ${s.name} ${qty}주 · 실현손익 ${won(pnlKRW)}`);
   notify("order",force?"마진콜 · 강제 청산":"공매도 환매",`${s.name} ${qty}주 · ${won(pnlKRW)}`);
   saveGame(); update(); if(activePage()==="short") shortPage();
@@ -3845,6 +3851,7 @@ function offlineReportHtml(r){
     ${autoIncomeMode()==="off"?(r.dividends||0)+(r.rent||0)+(r.companyPay||0)>0?`<p class="muted-sm" style="margin:6px 0 0;color:#b42318"><b>받지 않음</b> 설정이라 배당·임대료가 지급되지 않았습니다. 자동 수익을 받으려면 현금 카드에서 설정을 바꾸세요.</p>`:"":""}
     ${(r.upkeepUnpaid||0)>=1?`<p class="muted-sm" style="color:#b42318;margin:6px 0 0">현금 부족으로 유지비 ${won(r.upkeepUnpaid)}이 대출로 전환되었습니다.</p>`:""}
     ${(r.wealthFeeUnpaid||0)>=1?`<p class="muted-sm" style="color:#b42318;margin:6px 0 0">현금 부족으로 자산 관리 수수료 ${won(r.wealthFeeUnpaid)}이 대출로 전환되었습니다.</p>`:""}
+    ${(r.laborRecovered||0)>=1?`<p class="muted-sm" style="margin:6px 0 0">노동 컨디션 +${r.laborRecovered} 회복</p>`:""}
     ${pending>=1?`<button class="ghost" style="width:100%;margin-top:10px" onclick="collectAutoIncome();closeModal();show('dashboard')">모아 둔 자동 수익 ${won(pending)} 받기</button>`:""}
   </div>`;
 }
@@ -3854,6 +3861,8 @@ function openLastOfflineReport(){
   openModal("오프라인 복귀 리포트",offlineReportHtml(r));
 }
 function offlineSettle(sec, start, opts){
+  // 자리를 비운 동안에도 실제 시간 기준으로 노동 컨디션이 회복되게 합니다.
+  const laborRecovered=recoverLaborCondition();
   const {idxBefore, fxBefore, heldBefore}=start;
   const acc=start.accrual||null;
   // 현금 변화는 복귀 정산에서 실제로 움직인 양만 보여 줍니다(재생 중 자동매매·보상 제외).
@@ -4002,7 +4011,7 @@ function offlineSettle(sec, start, opts){
   const pendingAfter=ensureAutoIncome().pending;
   const cashDelta=state.cash-cashAtSettle+(acc?acc.cash:0);
   const pendingAdded=Math.max(0,pendingAfter-pendingBefore);
-  const report={at:Date.now(),sec,awaySec:awayRaw,capped:awayRaw>sec+1,dividendSec,interest,maturityBonus,bondInterest,dividends,loanInterest,rent:rent||0,upkeep:upkeep||0,upkeepPaid,upkeepUnpaid,wealthFee:wealthFeeResult.total,wealthFeePaid:wealthFeeResult.paid,wealthFeeUnpaid:wealthFeeResult.debt,companyPay:companyPay||0,autoProfit,net,cashDelta,pendingAdded,pendingAfter,divDetail,interestDetail,rentDetail,market};
+  const report={at:Date.now(),sec,awaySec:awayRaw,capped:awayRaw>sec+1,dividendSec,interest,maturityBonus,bondInterest,dividends,loanInterest,rent:rent||0,upkeep:upkeep||0,upkeepPaid,upkeepUnpaid,wealthFee:wealthFeeResult.total,wealthFeePaid:wealthFeeResult.paid,wealthFeeUnpaid:wealthFeeResult.debt,laborRecovered,companyPay:companyPay||0,autoProfit,net,cashDelta,pendingAdded,pendingAfter,divDetail,interestDetail,rentDetail,market};
   state.lastOfflineReport=report;
   if(!Array.isArray(state.incomeHistory)) state.incomeHistory=[];
   state.incomeHistory.push({at:report.at,sec,net,dividends,interest,maturityBonus,bondInterest,rent:report.rent,companyPay:report.companyPay,autoProfit,upkeep:report.upkeep,loanInterest,wealthFee:report.wealthFee,cashDelta,pendingAdded});
@@ -8547,7 +8556,7 @@ function laborPanelHtml(){
       ${[["focus","집중력","성공 구간 확대"],["stamina","체력","최대 컨디션 +20"],["service","서비스","일당 +2%"]].map(([id,name,desc])=>`<button class="${labor.points>=laborSkillCost(id)&&labor.skills[id]<5?"buy":"ghost"}" ${labor.points>=laborSkillCost(id)&&labor.skills[id]<5?"":"disabled"} onclick="buyLaborSkill('${id}')">${name} Lv.${labor.skills[id]}/5 · ${labor.skills[id]>=5?"MAX":laborSkillCost(id)+"P"}</button>`).join("")}
     </div>
     ${laborBeginnerHelp()?`<div class="notice" style="margin-top:8px;background:#ecfdf3;border-color:#abefc6;color:#067647"><b>초보자 도움 중</b> · 노동 첫 10회는 성공 구간이 20% 넓고 표시선이 12% 느립니다. 설정에서 끌 수 있습니다.</div>`:""}
-    <p class="labor-note">컨디션이 낮을수록 일당이 줄고 작업이 흔들립니다. 15게임초마다 컨디션이 조금 회복되며, 휴식 버튼으로 즉시 30을 회복할 수 있습니다. 경력 XP 120마다 스킬 포인트 1P를 얻습니다. 집중력은 성공 구간을 넓히고, 체력은 최대 컨디션을, 서비스는 일당을 높입니다.</p>
+    <p class="labor-note">컨디션이 낮을수록 일당이 줄고 작업이 흔들립니다. 실제 15초마다 컨디션이 조금 회복되며, 휴식 버튼으로 즉시 30을 회복할 수 있습니다. 경력 XP 120마다 스킬 포인트 1P를 얻습니다. 집중력은 성공 구간을 넓히고, 체력은 최대 컨디션을, 서비스는 일당을 높입니다.</p>
     <div class="labor-grid">${LABOR_JOBS.map(laborJobCard).join("")}</div>
     <p class="labor-note">일자리마다 <b>타이밍·연타·기억·계산</b> 4종 미니게임이 있습니다. 기본 일자리는 타이밍 작업 3회로 일당이 지급되고, 완벽 100% · 성공 65% · 실패 0%로 반영됩니다. 회차 사이 연타는 다음 작업으로 인정되지 않으며, 높은 일당일수록 구간이 좁거나 목표가 높고 계산·기억 문제도 길고 어려워집니다. 누적 1회부터 주방 보조, 2회부터 퀵배달, 3회부터 재고 조사, 4회부터 물류센터, 7회부터 과외, 10회부터 긴급 외주, 12회부터 데이터 입력, 14회부터 리서치 보조, 15회부터 세무 보조, 16회부터 전략 컨설팅이 열립니다.</p>`;
 }
