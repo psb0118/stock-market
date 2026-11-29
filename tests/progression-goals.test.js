@@ -74,6 +74,32 @@ const g = createGame();
     JSON.stringify(promo));
 }
 
+// ── 목표 카드 구조(좁은 화면에서 줄바꿈이 어색하지 않게) ──
+{
+  const html = g.run(`(()=>{ clearGame(true); state.goals={m30:true}; return goalsPanelHtml(); })()`);
+  check('목표 카드가 제목·보상·진행·완료 배지를 분리',
+    html.includes('goal-head') && html.includes('goal-meta') && html.includes('goal-done'),
+    html.includes('goal-done'));
+  check('목표 진행 문구에 완료 문장을 중복 삽입하지 않음',
+    !/data-live="goal:m30">[^<]*달성 완료/.test(html), 'data-live 중복 없음');
+}
+
+// ── 비용 누적: 계산과 화면 표시 ──────────────────────
+{
+  const ui = g.run(`(()=>{
+    clearGame(true);
+    state.feesTotal=111111; state.tradeTaxPaid=22222; state.wealthFeePaid=3333; state.loanInterestPaid=4444;
+    const c=costTotals();
+    const loan=loanPanelHtml();
+    const tax=taxPanelHtml();
+    return {c, loanHas:loan.includes('누적 대출 이자') && loan.includes('4,444'), taxHas:tax.includes('누적 비용') && tax.includes('141,110')};
+  })()`);
+  check('비용 합계가 수수료·거래세·관리수수료·대출이자를 더함',
+    ui.c.total === 141110 && ui.c.fees === 111111 && ui.c.loanInterest === 4444, JSON.stringify(ui.c));
+  check('대출 화면에 누적 대출 이자 표시', ui.loanHas === true, ui.loanHas);
+  check('세금 화면에 누적 비용 합계 표시', ui.taxHas === true, ui.taxHas);
+}
+
 // ── 비용 카운터: 대출 이자 ────────────────────────────
 {
   const charged = g.run(`(()=>{

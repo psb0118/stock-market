@@ -97,6 +97,15 @@ p{margin:0;color:#667085;line-height:1.45}
 select{min-width:0;border:1px solid #cbd5e1;border-radius:7px;padding:0 9px;min-height:38px;background:white}
 .goal{display:grid;gap:6px;margin-bottom:10px}
 .goal small{color:#667085}
+.goal-head{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap}
+.goal-reward{white-space:nowrap}
+.goal-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.goal-done{white-space:nowrap;color:#067647;font-weight:700}
+.cost-list{margin-top:8px}
+.cost-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.cost-row:last-child{border-bottom:0}
+.cost-row.total{font-weight:700}
+.cost-row b{font-variant-numeric:tabular-nums}
 .bar{height:8px;background:#e7ebef;border-radius:999px;overflow:hidden}
 .bar span{display:block;height:100%;background:#0f766e}
 .hof{display:grid;gap:6px;font-size:13px}
@@ -4586,6 +4595,14 @@ function ensureTaxLedger(){
   return state.taxLedger;
 }
 function totalTaxPaid(){ return Math.max(0,+state.taxPaid||0)+Math.max(0,+state.tradeTaxPaid||0); }
+// 이번 진행에서 실제로 나간 비용. 대출 이자는 누적 차감액, 나머지는 각 거래·정산 시점에 쌓입니다.
+function costTotals(){
+  const fees=Math.max(0,+state.feesTotal||0);
+  const tradeTax=Math.max(0,+state.tradeTaxPaid||0);
+  const wealthFee=Math.max(0,+state.wealthFeePaid||0);
+  const loanInterest=Math.max(0,+state.loanInterestPaid||0);
+  return {fees,tradeTax,wealthFee,loanInterest,total:fees+tradeTax+wealthFee+loanInterest};
+}
 function recordTaxLedger(entry){
   ensureTaxLedger();
   const tax=Math.max(0,+entry.tax||0);
@@ -8614,9 +8631,9 @@ function goalsPanelHtml(){
     const done=!!state.goals[m.id];
     const p=Math.min(1,Math.max(0,m.target>0?total/m.target:0));
     return `<div class="goal">
-      <div><b>${done?"✅":"▫️"} ${m.label}</b> <small>보상 ${won(m.reward)}</small></div>
+      <div class="goal-head"><b>${done?"✅":"▫️"} ${m.label}</b><small class="goal-reward">보상 ${won(m.reward)}</small></div>
       <div class="bar"><span data-live-style="goal:${m.id}:width" style="width:${(p*100).toFixed(1)}%"></span></div>
-      <small data-live="goal:${m.id}">${won(Math.min(total,m.target))} / ${won(m.target)}${done?" · 달성 완료":""}</small>
+      <div class="goal-meta"><small data-live="goal:${m.id}">${won(Math.min(total,m.target))} / ${won(m.target)}</small>${done?`<span class="goal-done">달성 완료</span>`:""}</div>
     </div>`;
   }).join("");
 }
@@ -9062,6 +9079,7 @@ function loanPanelHtml(){
   return `<div class="panel">
     <div class="holding-row compact"><b>대출 잔액</b><span>${won(loan)}</span><span>금리 연 ${(rate*100).toFixed(1)}%</span><span>${limitText}</span></div>
     <div class="holding-row compact" style="margin-top:6px"><b>상환 가능 현금</b><span>${won(Math.max(0,state.cash||0))}</span><span>다음 15초 이자 ${won(nextInterest)}</span><span>${loan>0?`순자산에서 ${won(loan)} 차감 중`:"부채 없음"}</span></div>
+    <div class="holding-row compact" style="margin-top:6px"><b>누적 대출 이자</b><span>${won(state.loanInterestPaid||0)}</span><span>이번 진행 합계</span><span>15초마다 차감·가산</span></div>
     ${loan>0?`<div class="notice" style="margin-top:10px">세금·수수료를 현금으로 내지 못하면 부족분이 자동으로 대출 잔액에 더해집니다. 이때도 최소 연 ${(TAX_DEBT_RATE*100).toFixed(1)}%가 적용되며, 이자는 15초마다 잔액에 가산될 수 있습니다.</div>`:""}
     <div class="inline-form" style="margin-top:10px">
       <label>금액 (1만원 단위)<input id="loan-amt" type="number" min="10000" step="10000" placeholder="예: 5000000"></label>
@@ -9090,6 +9108,7 @@ function taxLedgerHtml(){
 function taxPanelHtml(){
   ensureAdvancedState();
   const t=state.tax;
+  const costs=costTotals();
   const losers=stocks.filter(s=>{
     const qty=accountQty(s,t.mode);
     return qty>0 && taxPreviewFor(s,qty,t.mode).profitKRW<0;
@@ -9106,6 +9125,12 @@ function taxPanelHtml(){
     <p class="muted-sm">세금 연도 ${t.year||1}년차 · 다음 결산까지 ${clockText(taxYearRemaining())} · 연간 손익·기본공제·ISA 한도·납입한도가 리셋되고 이월 손실은 유지됩니다. <b>일반</b> ${won(state.realizedYTD||0)} · <b>ISA</b> ${won(t.isaGains||0)} · <b>연금</b> ${won(t.pensionDeferred||0)}</p>
     ${taxAccountSummaryHtml()}
     <div class="kpis" style="margin-top:10px"><div class="kpi"><small>${t.mode==="general"?"일반":t.mode==="isa"?"ISA":"연금"} 실현손익</small><b>${won(accountRealized)}</b></div><div class="kpi"><small>이번 연도 납부</small><b>${won(yearPaid)}</b><span class="delta">소득세 기준</span></div><div class="kpi"><small>누적 납부</small><b>${won(totalTaxPaid())}</b><span class="delta">거래세 ${won(state.tradeTaxPaid||0)} 포함</span></div><div class="kpi"><small>이월 손실</small><b>${won(t.carryLoss||0)}</b><span class="delta">차감 가능 ${won(t.carryLossBase||0)}</span></div></div>
+    <div class="section-head tax-sec-head" style="margin-top:14px"><h3>누적 비용</h3><span class="pill">이번 진행 · 합계 ${won(costs.total)}</span></div>
+    <div class="cost-list">
+      ${[["거래 수수료",costs.fees],["증권거래세",costs.tradeTax],["자산관리 수수료",costs.wealthFee],["대출 이자",costs.loanInterest]].map(([label,v])=>`<div class="cost-row"><span>${label}</span><b>${won(v)}</b></div>`).join("")}
+      <div class="cost-row total"><span>합계</span><b>${won(costs.total)}</b></div>
+    </div>
+    <p class="muted-sm" style="margin-top:6px">수수료는 매수·매도·공매도·환매에 붙은 금액, 거래세는 매도 대금에서 차감된 금액, 관리 수수료와 대출 이자는 순자산에서 빠져나간 금액입니다. 새 진행을 시작하면 다시 0부터 쌓입니다.</p>
     <div class="section-head tax-sec-head" style="margin-top:14px"><h3>세금 납부 원장</h3><span class="pill">어디서 얼마가 빠졌는지 전부 기록</span></div>
     ${taxLedgerHtml()}
     ${debt>0?`<div class="notice" style="margin-top:10px;background:#fff1f2;border-color:#fecdd3;color:#9f1239"><b>대출 부채 ${won(debt)}</b> · 연 ${(debtRate*100).toFixed(1)}% · 다음 15초 이자 약 ${won(debt*debtRate*.015)}<br>세금을 현금으로 낼 수 없으면 부족분이 자동으로 대출 잔액에 더해집니다. 순자산은 총자산에서 이 부채를 뺀 값입니다.</div>`:""}
@@ -10029,9 +10054,9 @@ function liveValue(key){
   if(k==="asset:short") return won(-shortLiabilityKRW());
   if(k.startsWith("goal:")){
     const [,id,prop]=k.split(":"); const m=MILESTONES.find(x=>x.id===id); if(!m) return null;
-    const total=netAssetsKRW(), done=!!state.goals[m.id], p=Math.min(1,Math.max(0,m.target>0?total/m.target:0));
+    const total=netAssetsKRW(), p=Math.min(1,Math.max(0,m.target>0?total/m.target:0));
     if(prop==="width") return `${(p*100).toFixed(1)}%`;
-    return `${won(Math.min(total,m.target))} / ${won(m.target)}${done?" · 달성 완료":""}`;
+    return `${won(Math.min(total,m.target))} / ${won(m.target)}`;
   }
   if(k==="breadthUp"||k==="breadthDown"||k==="breadthFlat"){
     const b=marketBreadth(); return String(k==="breadthUp"?b.up:k==="breadthDown"?b.down:b.flat);
