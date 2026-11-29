@@ -101,6 +101,22 @@ function fmtDrawdown(result) {
   return `${(dd * 100).toFixed(1)}%`;
 }
 
+function fmtUnderwater(sec) {
+  if (!Number.isFinite(+sec)) return '-';
+  const s = Math.max(0, Math.round(+sec));
+  return `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분`;
+}
+
+// 한글·전각 문자는 터미널에서 2칸을 차지하므로 그 기준으로 너비를 맞춥니다.
+function printTable(header, body) {
+  const width = s => [...s].reduce((n, ch) => n + (/[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/.test(ch) ? 2 : 1), 0);
+  const widths = header.map((h, i) => Math.max(width(h), ...body.map(r => width(r[i]))));
+  const line = cells => cells.map((c, i) => c + ' '.repeat(widths[i] - width(c))).join('  ').trimEnd();
+  console.log(line(header));
+  console.log(widths.map(w => '-'.repeat(w)).join('  '));
+  for (const row of body) console.log(line(row));
+}
+
 if (process.argv.includes('--list')) {
   listScenarios();
   process.exit(0);
@@ -140,26 +156,41 @@ for (const scenario of scenarios) {
 
 if (matrix && rows.length) {
   console.log('\n전략별 요약');
-  const header = ['전략', '역할', '도달', '최종 순자산', '고점', '총노출', '최대낙폭', '거래'];
-  const body = rows.map(({ scenario, result }) => [
-    scenario.name,
-    scenario.role,
-    result.reached ? fmtTime(result.seconds) : '12시간 내 미도달',
-    fmtMoney(+((result.end || {}).total || 0)),
-    fmtMoney(result.peak),
-    fmtExposure(result),
-    fmtDrawdown(result),
-    `${result.trades || 0}회`
-  ]);
-  // 한글·전각 문자는 터미널에서 2칸을 차지하므로 그 기준으로 너비를 맞춥니다.
-  const width = s => [...s].reduce((n, ch) => n + (/[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/.test(ch) ? 2 : 1), 0);
-  const widths = header.map((h, i) => Math.max(width(h), ...body.map(r => width(r[i]))));
-  const line = cells => cells.map((c, i) => c + ' '.repeat(widths[i] - width(c))).join('  ').trimEnd();
-  console.log(line(header));
-  console.log(widths.map(w => '-'.repeat(w)).join('  '));
-  for (const row of body) console.log(line(row));
+  printTable(
+    ['전략', '역할', '도달', '최종 순자산', '고점', '총노출', '최대낙폭', '거래'],
+    rows.map(({ scenario, result }) => [
+      scenario.name,
+      scenario.role,
+      result.reached ? fmtTime(result.seconds) : '12시간 내 미도달',
+      fmtMoney(+((result.end || {}).total || 0)),
+      fmtMoney(result.peak),
+      fmtExposure(result),
+      fmtDrawdown(result),
+      `${result.trades || 0}회`
+    ])
+  );
+  console.log('\n전략별 비용·회복');
+  printTable(
+    ['전략', '수수료', '거래세', '관리수수료', '대출이자', '비용 합계', '최종 대비', '최장 수중'],
+    rows.map(({ scenario, result }) => {
+      const costs = result.costs || {};
+      const total = +(costs.total || 0);
+      const final = +((result.end || {}).total || 0);
+      return [
+        scenario.name,
+        fmtMoney(costs.fees),
+        fmtMoney(costs.tradeTax),
+        fmtMoney(costs.wealthFee),
+        fmtMoney(costs.loanInterest),
+        fmtMoney(total),
+        final > 0 ? `${(total / final * 100).toFixed(2)}%` : '-',
+        fmtUnderwater(result.maxUnderwater)
+      ];
+    })
+  );
   console.log('\n※ 총노출 = 첫 진입 시 (롱 평가액 + 공매도 명목가) ÷ 순자산. 최대낙폭 = 고점 대비 최대 하락률.');
   console.log('   낙폭 100%+ = 고점 대비 순자산이 0 이하로 내려간 경우입니다.');
+  console.log('※ 최장 수중 = 고점을 회복하지 못한 채 머문 최장 시간. 비용 = 수수료 + 거래세 + 관리수수료 + 대출이자.');
   console.log('※ 1조 목표는 고위험 시장중립 pair/contra 전용입니다.');
   console.log('   long/short/momentum은 위험·수익 비교용 벤치마크이며, 12시간 내 미도달이 정상입니다.');
 }

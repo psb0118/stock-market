@@ -129,15 +129,22 @@ let total = 0;
 let last = 0;
 let peak = 0;
 let maxDrawdown = 0;
+let maxUnderwater = 0;   // 고점 아래에 머문 최장 시간(초)
+let underwaterSince = 0;
 let exposure = { ratio: 0, long: 0, short: 0 };
 let trades = 0;
 let laborMinutes = 0;
 let reachedAt = null;
 
-// 순자산을 갱신하며 고점 대비 최대 낙폭을 함께 기록합니다.
-function trackTotal() {
+// 순자산을 갱신하며 고점 대비 최대 낙폭과 수중 기간(고점 미회복 시간)을 함께 기록합니다.
+function trackTotal(at) {
   total = g.run('totalAssetsKRW()');
-  if (total > peak) peak = total;
+  if (total >= peak) {
+    if (underwaterSince) { maxUnderwater = Math.max(maxUnderwater, at - underwaterSince); underwaterSince = 0; }
+    peak = total;
+  } else if (!underwaterSince) {
+    underwaterSince = at;
+  }
   if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - total) / peak);
   return total;
 }
@@ -153,7 +160,7 @@ for (let i = 1; i <= maxLoops; i++) {
 
   // 목표 돌파는 1초 단위로 확인합니다(포지션 평가액 포함).
   if (i % 5 === 0) {
-    if (trackTotal() >= TARGET) { reachedAt = i; break; }
+    if (trackTotal(i) >= TARGET) { reachedAt = i; break; }
   }
 
   if (i % INTERVAL === 0 && g.run('state.marketOpen')) {
@@ -166,11 +173,11 @@ for (let i = 1; i <= maxLoops; i++) {
         if (!exposure.ratio) exposure = measureExposure();
       }
     }
-    trackTotal();
+    trackTotal(i);
   }
 
   if (i % 600 === 0) {
-    trackTotal();
+    trackTotal(i);
     const mins = i / 60;
     if (mins - last >= 10 || total >= TARGET) {
       console.log(`${String(Math.floor(mins/60)).padStart(2,'0')}:${String(Math.floor(mins%60)).padStart(2,'0')}  순자산 ${fmt(total)}  거래 ${trades}  고점 ${fmt(peak)}`);
@@ -183,10 +190,24 @@ for (let i = 1; i <= maxLoops; i++) {
 // 최종 순자산에 섞이지 않게 합니다. 목표 도달 시점의 평가액은 그대로 보존합니다.
 if (!reachedAt) {
   closeAll();
-  trackTotal();
+  trackTotal(maxLoops);
 }
+if (underwaterSince) maxUnderwater = Math.max(maxUnderwater, (reachedAt || maxLoops) - underwaterSince);
+
+// 실행 중 실제로 나간 비용. 수수료는 매수·매도·공매도·환매 모두 기록됩니다.
+const costs = g.run(`({
+  fees:+(state.feesTotal||0),
+  tradeTax:+(state.tradeTaxPaid||0),
+  wealthFee:+(state.wealthFeePaid||0),
+  loanInterest:+(state.loanInterestPaid||0)
+})`);
+costs.total = costs.fees + costs.tradeTax + costs.wealthFee + costs.loanInterest;
 
 const end = g.run(`({total:totalAssetsKRW(),cash:state.cash,stock:stockValueKRW(),shorts:ensureShorts().length,shortPnl:shortValueKRW(),loan:state.loan||0,labor:state.labor.shifts,grade:currentGrade()})`);
+function fmtTime(sec) {
+  const s = Math.max(0, Math.round(+sec || 0));
+  return `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분`;
+}
 function fmt(n) {
   n = Math.round(+n || 0);
   if (Math.abs(n) >= 1e12) return (n/1e12).toFixed(3) + '조';
@@ -198,7 +219,8 @@ console.log('---');
 console.log(`설정: 최대 ${MAX_HOURS}시간 · ${SPEED}배속 · ${INTERVAL}초 간격 · ${LOOKBACK}초 룩백 · ${MODE}/${SIGNAL} · 목표 ${fmt(TARGET)}`);
 console.log(`노동 ${end.labor}회 · 롱숏 진입 ${trades}회 · 대출 ${fmt(end.loan)} · 등급 ${end.grade}`);
 console.log(`최종 순자산 ${fmt(end.total)} (현금 ${fmt(end.cash)} · 주식 ${fmt(end.stock)} · 공매도 평가 ${fmt(end.shortPnl)})`);
-console.log(`첫 진입 총노출 ${exposure.ratio.toFixed(2)}배 (롱 ${fmt(exposure.long)} · 숏 ${fmt(exposure.short)}) · 최대 낙폭 ${maxDrawdown >= 1 ? '100%+' : (maxDrawdown * 100).toFixed(1) + '%'}`);
+console.log(`첫 진입 총노출 ${exposure.ratio.toFixed(2)}배 (롱 ${fmt(exposure.long)} · 숏 ${fmt(exposure.short)}) · 최대 낙폭 ${maxDrawdown >= 1 ? '100%+' : (maxDrawdown * 100).toFixed(1) + '%'} · 최장 수중 ${fmtTime(maxUnderwater)}`);
+console.log(`비용: 수수료 ${fmt(costs.fees)} · 거래세 ${fmt(costs.tradeTax)} · 관리수수료 ${fmt(costs.wealthFee)} · 대출이자 ${fmt(costs.loanInterest)} · 합계 ${fmt(costs.total)} (최종의 ${(costs.total / Math.max(1, Math.abs(end.total)) * 100).toFixed(1)}%)`);
 if (reachedAt) {
   const sec = reachedAt;
   console.log(`도달: 실제 ${Math.floor(sec/3600)}시간 ${Math.floor(sec%3600/60)}분 ${sec%60}초 (${(sec/3600).toFixed(2)}시간)`);
@@ -208,6 +230,6 @@ if (reachedAt) {
 if (JSON_OUT) {
   console.log('TRILLION_JSON ' + JSON.stringify({
     scenario: { maxHours: MAX_HOURS, interval: INTERVAL, lookback: LOOKBACK, mode: MODE, signal: SIGNAL, speed: SPEED, target: TARGET },
-    reached: !!reachedAt, seconds: reachedAt, peak, trades, maxDrawdown, exposure, end
+    reached: !!reachedAt, seconds: reachedAt, peak, trades, maxDrawdown, maxUnderwater, exposure, costs, end
   }));
 }
