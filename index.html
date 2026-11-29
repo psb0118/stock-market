@@ -3381,7 +3381,8 @@ function openAssetDetail(kind,id){
   let html="";
   if(kind==="estate"){
     const e=ESTATES.find(x=>x.id===id), h=state.estate[id]||{qty:0,avgBuy:0}, p=estatePrice(id);
-    html=`<div class="kpis"><div class="kpi"><small>현재가</small><b>${won(p)}</b></div><div class="kpi"><small>보유</small><b>${h.qty||0}채</b></div><div class="kpi"><small>평단</small><b>${h.avgBuy?won(h.avgBuy):"-"}</b></div><div class="kpi"><small>월세(60초)</small><b>${won((h.qty||0)*p*e.rent)}</b></div><div class="kpi"><small>유지비(60초)</small><b>${won((h.qty||0)*p*e.upkeep)}</b></div><div class="kpi"><small>설명</small><b style="font-size:13px">${e.desc}</b></div></div>`;
+    const net=e.rent-e.upkeep, payback=net>0?`${(60/net/3600).toFixed(1)}시간`:"-";
+    html=`<div class="kpis"><div class="kpi"><small>현재가</small><b>${won(p)}</b></div><div class="kpi"><small>보유</small><b>${h.qty||0}채</b></div><div class="kpi"><small>평단</small><b>${h.avgBuy?won(h.avgBuy):"-"}</b></div><div class="kpi"><small>월세(60초)</small><b>${won((h.qty||0)*p*e.rent)}</b></div><div class="kpi"><small>유지비(60초)</small><b>${won((h.qty||0)*p*e.upkeep)}</b></div><div class="kpi"><small>회수 기간</small><b>${payback}</b></div><div class="kpi"><small>설명</small><b style="font-size:13px">${e.desc}</b></div></div>`;
   } else if(kind==="metal"){
     const m=METALS.find(x=>x.id===id), h=state.metals[id]||{qty:0,avg:0}, p=metalPrice(id);
     html=`<div class="kpis"><div class="kpi"><small>현재가</small><b>${won(p)}/${m.unit}</b></div><div class="kpi"><small>보유</small><b>${h.qty||0}${m.unit}</b></div><div class="kpi"><small>평단</small><b>${h.avg?won(h.avg):"-"}</b></div><div class="kpi"><small>평가액</small><b>${won((h.qty||0)*p)}</b></div></div>`;
@@ -6602,9 +6603,10 @@ function realestatePage(){
   const cards=ESTATES.map(e=>{
     const h=state.estate[e.id]||{qty:0,avgBuy:0}, price=estatePrice(e.id);
     const r=h.qty*price*e.rent*rebirthBonus("estate",.04), u=h.qty*price*e.upkeep;
+    const net=e.rent-e.upkeep, payback=net>0?`${(60/net/3600).toFixed(1)}시간`:"-";
     return `<article class="asset-card">
       <div class="asset-head"><div><b>${e.name}</b><small>${e.desc}</small></div><span class="pill" data-live="estate:${e.id}:qty">${h.qty}채</span></div>
-      <div class="asset-grid"><span>현재가 <b data-live="estate:${e.id}:price">${won(price)}</b></span><span>월세(60초) <b data-live="estate:${e.id}:rent">${won(r)}</b></span><span>유지비(60초) <b data-live="estate:${e.id}:upkeep">${won(u)}</b></span><span>평단 <b data-live="estate:${e.id}:avg">${h.avgBuy?won(h.avgBuy):"-"}</b></span></div>
+      <div class="asset-grid"><span>현재가 <b data-live="estate:${e.id}:price">${won(price)}</b></span><span>월세(60초) <b data-live="estate:${e.id}:rent">${won(r)}</b></span><span>유지비(60초) <b data-live="estate:${e.id}:upkeep">${won(u)}</b></span><span>회수 기간 <b data-live="estate:${e.id}:payback">${payback}</b></span><span>평단 <b data-live="estate:${e.id}:avg">${h.avgBuy?won(h.avgBuy):"-"}</b></span></div>
       <div class="button-row"><button class="buy" onclick="buyEstate('${e.id}')">매수</button><button class="ghost" onclick="sellEstate('${e.id}')" ${h.qty?"":"disabled"}>매도</button><button class="ghost" onclick="developEstate('${e.id}')" ${h.qty?"":"disabled"}>🏗️ ${estateDevLevel(e.id)}/5 개발</button><button class="ghost" onclick="openAssetDetail('estate','${e.id}')">상세</button></div>
     </article>`;
   }).join("");

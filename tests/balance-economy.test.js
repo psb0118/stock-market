@@ -45,6 +45,12 @@ const g = createGame();
     return {cash:state.cash,expected:Math.round(e.price*(e.rent-e.upkeep))};
   })()`);
   check('상가 임대료·유지비 실제 정산이 순수익과 일치', Math.abs(tick.cash - tick.expected) < 1, `${Math.round(tick.cash)} / ${tick.expected}`);
+
+  const ui = g.run(`(()=>{
+    clearGame(true); state.cash=0; state.estate={}; realestatePage();
+    return document.getElementById('realestate').innerHTML;
+  })()`);
+  check('부동산 화면에 상가 회수 기간 표시', ui.includes('회수 기간') && ui.includes('25.3시간'), ui.includes('25.3시간'));
 }
 
 // ── 기본 기업 배당 30%와 인수 유지비 ─────────────────────────
