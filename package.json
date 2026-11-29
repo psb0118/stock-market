@@ -5,6 +5,7 @@
   "description": "주식 게임 - 정적 index.html + 로컬 회귀 테스트",
   "scripts": {
     "test": "node scripts/run-tests.js",
+    "test:layout": "node tests/layout-responsive.test.js",
     "audit": "node scripts/audit-escapes.js",
     "balance": "node scripts/balance-sim.js",
     "balance:report": "node scripts/balance-report.js",
@@ -12,5 +13,9 @@
     "trillion:matrix": "node scripts/check-trillion.js --matrix",
     "trillion:list": "node scripts/check-trillion.js --list",
     "check": "npm run audit && npm test && npm run trillion:check"
+  },
+  "devDependencies": {
+    "@sparticuz/chromium": "^131.0.1",
+    "playwright-core": "^1.49.1"
   }
 }
