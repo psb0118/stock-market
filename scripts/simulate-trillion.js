@@ -203,7 +203,7 @@ const costs = g.run(`({
 })`);
 costs.total = costs.fees + costs.tradeTax + costs.wealthFee + costs.loanInterest;
 
-const end = g.run(`({total:totalAssetsKRW(),cash:state.cash,stock:stockValueKRW(),shorts:ensureShorts().length,shortPnl:shortValueKRW(),loan:state.loan||0,labor:state.labor.shifts,grade:currentGrade()})`);
+const end = g.run(`({total:totalAssetsKRW(),cash:state.cash,stock:stockValueKRW(),shorts:ensureShorts().length,shortPnl:shortValueKRW(),loan:state.loan||0,labor:state.labor.shifts,grade:currentGrade(),bankruptcies:state.bankruptcies||0})`);
 function fmtTime(sec) {
   const s = Math.max(0, Math.round(+sec || 0));
   return `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분`;
@@ -217,7 +217,7 @@ function fmt(n) {
 }
 console.log('---');
 console.log(`설정: 최대 ${MAX_HOURS}시간 · ${SPEED}배속 · ${INTERVAL}초 간격 · ${LOOKBACK}초 룩백 · ${MODE}/${SIGNAL} · 목표 ${fmt(TARGET)}`);
-console.log(`노동 ${end.labor}회 · 롱숏 진입 ${trades}회 · 대출 ${fmt(end.loan)} · 등급 ${end.grade}`);
+console.log(`노동 ${end.labor}회 · 롱숏 진입 ${trades}회 · 대출 ${fmt(end.loan)} · 등급 ${end.grade}${end.bankruptcies ? ` · 파산 ${end.bankruptcies}회` : ''}`);
 console.log(`최종 순자산 ${fmt(end.total)} (현금 ${fmt(end.cash)} · 주식 ${fmt(end.stock)} · 공매도 평가 ${fmt(end.shortPnl)})`);
 console.log(`첫 진입 총노출 ${exposure.ratio.toFixed(2)}배 (롱 ${fmt(exposure.long)} · 숏 ${fmt(exposure.short)}) · 최대 낙폭 ${maxDrawdown >= 1 ? '100%+' : (maxDrawdown * 100).toFixed(1) + '%'} · 최장 수중 ${fmtTime(maxUnderwater)}`);
 console.log(`비용: 수수료 ${fmt(costs.fees)} · 거래세 ${fmt(costs.tradeTax)} · 관리수수료 ${fmt(costs.wealthFee)} · 대출이자 ${fmt(costs.loanInterest)} · 합계 ${fmt(costs.total)} (최종의 ${(costs.total / Math.max(1, Math.abs(end.total)) * 100).toFixed(1)}%)`);

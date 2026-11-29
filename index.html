@@ -1329,6 +1329,7 @@ const state={
   seasonBase: START_CASH, seasonBaseIndex: 1000, reportMonth: "", lastGrade: "브론즈",
   wealthFeePaid: 0, wealthFeeUnpaid: 0, wealthFeeAt: 0, // 고액 자산 관리 수수료 누적·미납·마지막 차감 시각
   loanInterestPaid: 0, // 누적 대출 이자(비용 리포트용)
+  bankruptcies: 0, lastBankruptAt: 0, lastBankruptDebt: 0, lastBankruptNet: 0, // 파산 기록
   gatesSeen: {},      // 이미 알린 자산 게이트(중복 알림 방지)
   estateDev: {},      // 부동산 개발 단계(10억 게이트)
   perks: {drip:false, taxConsulting:false}, // 게이트 혜택 스위치
@@ -3003,6 +3004,45 @@ function checkShortMargins(){
     if(s.price>=p.entry*1.3) coverShort(p.id,p.qty,true);
   });
 }
+// ── 부채 스트레스 · 파산 ──────────────────────────────
+// 공매도 강제청산이 부족분을 계속 대출로 넘기면 순자산이 0 아래로 내려가도 포지션이 남습니다.
+// 부채가 자기자본의 10배를 넘으면 롱 자산을 시장가로 팔아 먼저 상환하고,
+// 그 뒤에도 배수가 남거나 순자산이 0 이하이면 파산으로 정리합니다.
+function checkDebtStress(){
+  const debt=Math.max(0,+state.loan||0);
+  if(debt<=0) return;
+  const net=netAssetsKRW();
+  if(net<=0){ bankrupt("순자산이 0 이하로 내려갔습니다."); return; }
+  if(debt<=net*DEBT_STRESS_MULT) return;
+  if(!state.marketOpen) return; // 휴장 중에는 시세가 없으니 다음 개장 틱에서 처리합니다.
+  stocks.forEach(s=>{ const q=accountQty(s,state.tax.mode); if(q>0) marketSellShares(s,q,state.tax.mode); });
+  const repay=Math.min(state.loan||0, Math.max(0,state.cash||0));
+  if(repay>0){ state.cash-=repay; state.loan=Math.max(0,(state.loan||0)-repay); }
+  if((state.loan||0)<=0){ state.loan=0; state.loanRate=0; }
+  if(repay>0){
+    addLog(`⚠️ 마진콜: 롱 자산 정리로 대출 ${won(repay)} 상환`);
+    notify("loan","마진콜",`부채가 순자산의 ${DEBT_STRESS_MULT}배를 넘어 롱 자산을 정리하고 ${won(repay)}을 상환했습니다.`);
+  }
+  const after=Math.max(0,+state.loan||0), netAfter=netAssetsKRW();
+  if(after>0 && (netAfter<=0 || after>netAfter*DEBT_STRESS_MULT)) bankrupt(`부채가 자기자본의 ${DEBT_STRESS_MULT}배를 넘었습니다.`);
+}
+function bankrupt(reason){
+  const debt=Math.max(0,+state.loan||0), net=netAssetsKRW();
+  // 투자자산을 모두 정리하고 부채를 탕감합니다. 목표·업적·노동 경력은 남깁니다.
+  stocks.forEach(s=>{ s.own=0; s.avgBuy=0; s.realizedProfit=0; s.taxLots=[]; });
+  state.shorts=[]; state.orders=[]; state.priceAlerts=[]; state.bonds={qty:0,avg:0}; state.ipo={offer:null,nextAt:0,history:[]};
+  state.estate={}; state.estateDev={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}};
+  state.company=null; state.altPrices={}; state.gatesSeen={}; state.perks={drip:false,taxConsulting:false};
+  resetListedStocks();
+  state.cash=BANKRUPT_CASH; state.loan=0; state.loanRate=0;
+  state.bankruptcies=(+state.bankruptcies||0)+1;
+  state.lastBankruptAt=Math.max(0,+state.marketSeconds||0);
+  state.lastBankruptDebt=debt; state.lastBankruptNet=net;
+  addLog(`💥 파산: ${reason} · 자산 정리 · 부채 ${won(debt)} 탕감 · 재기 자금 ${won(BANKRUPT_CASH)}`);
+  notifyAlways("💥 파산", `${reason} · 부채 ${won(debt)} 탕감 · ${won(BANKRUPT_CASH)}으로 재시작`);
+  publishBreakingNews("💥 파산", `보유 자산을 정리하고 부채 ${won(debt)}을 탕감했습니다. ${won(BANKRUPT_CASH)}으로 다시 시작합니다.`);
+  saveGame();
+}
 
 // ── 금리연동 채권 ──────────────────────────────
 function ensureBonds(){ if(!state.bonds||typeof state.bonds!=="object") state.bonds={qty:0,avg:0}; const b=state.bonds; b.qty=Math.max(0,+b.qty||0); b.avg=Math.max(0,+b.avg||0); return b; }
@@ -4585,6 +4625,9 @@ function processOrders(){
 // 세금·수수료를 현금으로 낼 수 없을 때 생기는 부채의 기본 금리입니다.
 // 예전에는 이 경로에서 loanRate를 비워 두어 0% 무이자 대출이 되는 버그가 있었습니다.
 const TAX_DEBT_RATE=0.08;
+// 부채가 순자산(자기자본)의 이 배수를 넘으면 마진콜로 롱 자산을 먼저 정리하고,
+// 그래도 해소되지 않으면 파산 처리합니다. 파산 시에는 부채를 탕감하고 소액으로 재시작합니다.
+const DEBT_STRESS_MULT=10, BANKRUPT_CASH=100000;
 function ensureDebtRate(){
   if((state.loan||0)>0 && !((state.loanRate||0)>0)) state.loanRate=TAX_DEBT_RATE;
 }
@@ -7039,6 +7082,7 @@ function resetRunForRebirth(){
   state.realizedYTD=0; state.taxedProfit=0; state.taxPaid=0; state.tradeTaxPaid=0; state.taxLedger=[]; state.bondInterestAccrued=0;
   state.autoIncome={mode:autoIncomeMode(),pending:0,detail:{},skipped:0};
   state.wealthFeePaid=0; state.wealthFeeUnpaid=0; state.wealthFeeAt=0; state.loanInterestPaid=0;
+  state.bankruptcies=0; state.lastBankruptAt=0; state.lastBankruptDebt=0; state.lastBankruptNet=0;
   state.tax={mode:"general",carryLoss:0,pensionDeferred:0,isaGains:0,isaTaxed:0,splitVersion:1,contributions:{general:0,isa:0,pension:0},taxPaidByAccount:{general:0,isa:0,pension:0},year:1,yearStart:0};
   state.calendar=[]; state.disclosures=[]; state.challenge={active:null,history:[],best:0,last:null}; state.riskScenario="base";
   state.watch=[]; state.journal=[]; state.alerts=[]; state.priceAlerts=[];
@@ -7710,6 +7754,10 @@ const SAVE_STATE_SPEC={
   tradeTaxPaid:SAVE_NUM(0,1e18),
   wealthFeePaid:SAVE_NUM(0,1e18),
   loanInterestPaid:SAVE_NUM(0,1e18),
+  bankruptcies:SAVE_INT(0,1e6),
+  lastBankruptAt:SAVE_NUM(0,1e9),
+  lastBankruptDebt:SAVE_NUM(0,1e18),
+  lastBankruptNet:SAVE_NUM(-1e18,1e18),
   shortRealized:SAVE_NUM(-1e18,1e18),
   altRealized:SAVE_NUM(-1e18,1e18),
   rewardedGrade:SAVE_INT(0,99),
@@ -7853,6 +7901,8 @@ function applySaveData(data) {
     if(!Number.isFinite(state[k]) || state[k] < 0) state[k] = 0;
   });
   if(!Number.isFinite(+state.loanInterestPaid) || +state.loanInterestPaid < 0) state.loanInterestPaid = 0;
+  ["bankruptcies","lastBankruptAt","lastBankruptDebt"].forEach(k=>{ if(!Number.isFinite(+state[k]) || +state[k] < 0) state[k] = 0; });
+  if(!Number.isFinite(+state.lastBankruptNet)) state.lastBankruptNet = 0;
   if((state.loan||0)>0 && !(state.loanRate>0)) state.loanRate=TAX_DEBT_RATE;
   if(!Number.isFinite(fx.anchor)) fx.anchor = fx.usd || START_FX; // 구버전 저장 대응
   // 신규 기능 필드 기본값 보정
@@ -7999,6 +8049,7 @@ function clearGame(skipConfirm){
   state.wealthFeeUnpaid = 0;
   state.wealthFeeAt = 0;
   state.loanInterestPaid = 0;
+  state.bankruptcies = 0; state.lastBankruptAt = 0; state.lastBankruptDebt = 0; state.lastBankruptNet = 0;
   state.tax = {mode:"general",carryLoss:0,pensionDeferred:0,isaGains:0,isaTaxed:0,splitVersion:1,contributions:{general:0,isa:0,pension:0},taxPaidByAccount:{general:0,isa:0,pension:0},year:1,yearStart:0};
   state.calendar = [];
   state.disclosures = [];
@@ -9080,6 +9131,8 @@ function loanPanelHtml(){
     <div class="holding-row compact"><b>대출 잔액</b><span>${won(loan)}</span><span>금리 연 ${(rate*100).toFixed(1)}%</span><span>${limitText}</span></div>
     <div class="holding-row compact" style="margin-top:6px"><b>상환 가능 현금</b><span>${won(Math.max(0,state.cash||0))}</span><span>다음 15초 이자 ${won(nextInterest)}</span><span>${loan>0?`순자산에서 ${won(loan)} 차감 중`:"부채 없음"}</span></div>
     <div class="holding-row compact" style="margin-top:6px"><b>누적 대출 이자</b><span>${won(state.loanInterestPaid||0)}</span><span>이번 진행 합계</span><span>15초마다 차감·가산</span></div>
+    ${(state.bankruptcies||0)>0?`<div class="notice" style="margin-top:10px;background:#fff1f2;border-color:#fecdd3;color:#9f1239"><b>파산 ${state.bankruptcies}회</b> · 마지막 부채 ${won(state.lastBankruptDebt||0)} 탕감 · 마지막 순자산 ${won(state.lastBankruptNet||0)}</div>`:""}
+    <div class="notice" style="margin-top:10px"><b>마진콜·파산</b> · 부채가 순자산의 ${DEBT_STRESS_MULT}배를 넘으면 롱 자산을 시장가로 팔아 대출을 먼저 상환합니다. 그래도 배수가 남거나 순자산이 0 이하이면 투자자산을 정리하고 부채를 탕감한 뒤 ${won(BANKRUPT_CASH)}으로 다시 시작합니다.</div>
     ${loan>0?`<div class="notice" style="margin-top:10px">세금·수수료를 현금으로 내지 못하면 부족분이 자동으로 대출 잔액에 더해집니다. 이때도 최소 연 ${(TAX_DEBT_RATE*100).toFixed(1)}%가 적용되며, 이자는 15초마다 잔액에 가산될 수 있습니다.</div>`:""}
     <div class="inline-form" style="margin-top:10px">
       <label>금액 (1만원 단위)<input id="loan-amt" type="number" min="10000" step="10000" placeholder="예: 5000000"></label>
@@ -9758,6 +9811,7 @@ function tickMarket(){
   });
   if(dayRolled) ensureDailyBreadth(dayIndex);
   checkShortMargins();
+  checkDebtStress();
   // 오프라인 재생 중에는 화면이 없으므로 렌더·알림을 건너뜁니다(가격 계산에는 영향 없음).
   if(!OFFLINE_REPLAY) checkPriceAlerts();
   tickIPO();

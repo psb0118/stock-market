@@ -171,7 +171,7 @@ if (matrix && rows.length) {
   );
   console.log('\n전략별 비용·회복');
   printTable(
-    ['전략', '수수료', '거래세', '관리수수료', '대출이자', '비용 합계', '최종 대비', '최장 수중'],
+    ['전략', '수수료', '거래세', '관리수수료', '대출이자', '비용 합계', '최종 대비', '최장 수중', '파산'],
     rows.map(({ scenario, result }) => {
       const costs = result.costs || {};
       const total = +(costs.total || 0);
@@ -184,7 +184,8 @@ if (matrix && rows.length) {
         fmtMoney(costs.loanInterest),
         fmtMoney(total),
         final > 0 ? `${(total / final * 100).toFixed(2)}%` : '-',
-        fmtUnderwater(result.maxUnderwater)
+        fmtUnderwater(result.maxUnderwater),
+        `${((result.end || {}).bankruptcies || 0)}회`
       ];
     })
   );
