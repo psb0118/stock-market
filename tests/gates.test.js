@@ -209,6 +209,28 @@ const g = createGame();
   check('10억 미만 부동산 개발 차단', r.locked.lv === 0 && r.locked.price === 100000000, JSON.stringify(r.locked));
   check('부동산 개발 1단계 가치 +12%', r.lv === 1 && r.price === 112000000, `${r.lv}/${r.price}`);
 
+  const drift = g.run(`(()=>{
+    clearGame(true); state.cash=2000000000;
+    const id=ESTATES[0].id;
+    state.altPrices={[id]:ESTATES[0].price}; state.estateDev={[id]:1}; state.estate={};
+    state.marketSeconds=0;
+    const first=estatePrice(id);
+    for(let i=0;i<20;i++){ state.marketSeconds+=15; tickAlt(); }
+    return { first, after:estatePrice(id), base:state.altPrices[id], expected:Math.round(ESTATES[0].price*1.12), cap:ESTATES[0].price*3 };
+  })()`);
+  check('부동산 개발 배수는 시세에 매 틱 누적되지 않음',
+    drift.first === drift.expected && drift.after < drift.cap,
+    JSON.stringify(drift));
+
+  const repaired = g.run(`(()=>{
+    const id=ESTATES[0].id;
+    applySaveData({version:SAVE_VERSION,state:{cash:100000000,altPrices:{[id]:1e30},estateDev:{[id]:1}}});
+    return { base:state.altPrices[id], price:estatePrice(id), expected:ESTATES[0].price, expectedPrice:Math.round(ESTATES[0].price*1.12) };
+  })()`);
+  check('폭주한 부동산 시세는 저장을 불러올 때 기준가로 복구',
+    repaired.base === repaired.expected && repaired.price === repaired.expectedPrice,
+    JSON.stringify(repaired));
+
   const tax = g.run(`(()=>{
     clearGame(true); state.cash=2000000000;
     state.realizedYTD=0; state.taxedProfit=0; state.tax.carryLossBase=0;
