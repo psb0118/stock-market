@@ -83,6 +83,13 @@ const ALL_SPECIAL = 'state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m
   })()`);
   check('부동산 개발 5단계 비용이 가치 상승보다 큼', dev.lv === 5 && dev.cost > dev.gain && dev.cost > 0, JSON.stringify(dev));
   check('개발 후 가치가 기준가의 160%', dev.price === 288000000, dev.price);
+  const rent = g.run(`(()=>{
+    const e=ESTATES.find(x=>x.id==='shop'), price=e.price;
+    state.estateDev={}; const base=estateRentIncome(e,1,price,1,true);
+    state.estateDev={shop:5}; const dev=estateRentIncome(e,1,price,1,true);
+    return {base,dev,ratio:dev/base};
+  })()`);
+  check('부동산 개발 5단계가 월세를 25% 올림', Math.abs(rent.ratio - 1.25) < 1e-9, `${rent.base}→${rent.dev}`);
 }
 
 // ── 인수 기업의 30% 배당·통합 시너지 ─────────────────────────
@@ -128,9 +135,9 @@ const ALL_SPECIAL = 'state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m
     return {cashDelta:state.cash-before,valuation:c.valuation,book:c.book,profit:c.profit,upkeep:c.upkeep,payout:c.payout,acquired:c.acquired,ui:companyPage(),html:document.getElementById('company').innerHTML};
   })()`);
   check('r1 인수 비용·가치·장부가 반영', acq.cashDelta === -165000000 && acq.valuation === 200000000 && acq.book === 200000000, JSON.stringify({cash: acq.cashDelta, val: acq.valuation, book: acq.book}));
-  check('r1 통합 시너지·유지비 반영', acq.profit === 1590000 && acq.upkeep === 135000 && acq.payout === .3, `${acq.profit}/${acq.upkeep}`);
+  check('r1 통합 시너지·유지비 반영', acq.profit === 2850000 && acq.upkeep === 45000 && acq.payout === .3, `${acq.profit}/${acq.upkeep}`);
   check('r1 인수 후 30% 배당 순현금 흑자', Math.round(acq.profit * acq.payout) - acq.upkeep > 0, Math.round(acq.profit * acq.payout) - acq.upkeep);
-  check('인수 화면에 프리미엄·통합 시너지 표시', acq.html.includes('+10%') && acq.html.includes('통합 시너지 +10%'), acq.html.slice(0, 200));
+  check('인수 화면에 프리미엄·통합 시너지 표시', acq.html.includes('+150%') && acq.html.includes('통합 시너지 +150%'), acq.html.slice(0, 200));
 }
 
 // ── 인수 프리미엄 ───────────────────────────────────────────

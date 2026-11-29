@@ -21,8 +21,8 @@ const BASELINE = {
   baseline: true,
   role: '고위험·목표',
   note: '시장중립 2-leg · 공매도 30% 증거금 + 롱',
-  minSeconds: 8 * 3600,
-  maxSeconds: 11.5 * 3600
+  minSeconds: 8.5 * 3600,
+  maxSeconds: 10.5 * 3600
 };
 const MATRIX = [
   BASELINE,
@@ -171,7 +171,7 @@ if (matrix && rows.length) {
   );
   console.log('\n전략별 비용·회복');
   printTable(
-    ['전략', '수수료', '거래세', '관리수수료', '대출이자', '비용 합계', '최종 대비', '최장 수중', '파산'],
+    ['전략', '수수료', '거래세', '관리수수료', '대출이자', '대차·충격', '비용 합계', '최종 대비', '최장 수중', '파산'],
     rows.map(({ scenario, result }) => {
       const costs = result.costs || {};
       const total = +(costs.total || 0);
@@ -182,6 +182,7 @@ if (matrix && rows.length) {
         fmtMoney(costs.tradeTax),
         fmtMoney(costs.wealthFee),
         fmtMoney(costs.loanInterest),
+        fmtMoney((+costs.borrow || 0) + (+costs.impact || 0)),
         fmtMoney(total),
         final > 0 ? `${(total / final * 100).toFixed(2)}%` : '-',
         fmtUnderwater(result.maxUnderwater),
@@ -191,7 +192,7 @@ if (matrix && rows.length) {
   );
   console.log('\n※ 총노출 = 첫 진입 시 (롱 평가액 + 공매도 명목가) ÷ 순자산. 최대낙폭 = 고점 대비 최대 하락률.');
   console.log('   낙폭 100%+ = 고점 대비 순자산이 0 이하로 내려간 경우입니다.');
-  console.log('※ 최장 수중 = 고점을 회복하지 못한 채 머문 최장 시간. 비용 = 수수료 + 거래세 + 관리수수료 + 대출이자.');
+  console.log('※ 최장 수중 = 고점을 회복하지 못한 채 머문 최장 시간. 비용 = 수수료 + 거래세 + 관리수수료 + 대출이자 + 대차료 + 시장 충격.');
   console.log('※ 1조 목표는 고위험 시장중립 pair/contra 전용입니다.');
   console.log('   long/short/momentum은 위험·수익 비교용 벤치마크이며, 12시간 내 미도달이 정상입니다.');
 }

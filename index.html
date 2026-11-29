@@ -1122,6 +1122,7 @@ const BANKS=[
 // 부동산: 가격 변동 · 월세 수익 · 유지비
 const ESTATE_DEV_COST_RATE=.10; // 개발 1단계 비용(현재 시세의 10%)
 const ESTATE_DEV_VALUE_RATE=.12; // 개발 1단계 가치 상승(기준가의 12%)
+const ESTATE_DEV_RENT_RATE=.05; // 개발 1단계 월세 상승(5%)
 const SHOP_VACANCY_RATE=.05; // 상가 월세 정산 때 공실이 날 확률
 const SHOP_VACANCY_MULT=.5; // 공실이 나면 월세를 절반만 받음
 const ESTATES=[
@@ -1165,24 +1166,24 @@ const COMPANY_LEVELS=[
 {cost:600000000,revenue:32000000,profit:11000000,val:600000000}
 ];
 // 인수 대상: 가치 상승(이득)과 함께 매출·이익 기여, 유지비·가치 변동성(위협)이 붙습니다.
-const RIVAL_SYNERGY=.10; // 인수 기업 이익을 통합해 10% 추가 시너지
+const RIVAL_SYNERGY=1.50; // 인수 기업 이익을 통합해 150% 추가 시너지
 const RIVALS=[
-{id:"r1",name:"경쟁사 알파",cost:165000000,boost:150000000,rev:3000000,profit:900000,upkeep:135000,risk:.02,
- benefit:"기업 가치 +1.5억 · 매출 +3백만/30초",threat:"유지비 13만 5천원/30초 · 가치 변동성 +2%p"},
-{id:"r2",name:"경쟁사 베타",cost:440000000,boost:400000000,rev:7000000,profit:2200000,upkeep:330000,risk:.03,
- benefit:"기업 가치 +4억 · 매출 +7백만/30초",threat:"유지비 33만원/30초 · 가치 변동성 +3%p"},
-{id:"r3",name:"경쟁사 감마",cost:1320000000,boost:1200000000,rev:18000000,profit:6000000,upkeep:900000,risk:.04,
- benefit:"기업 가치 +12억 · 매출 +1.8천만/30초",threat:"유지비 90만원/30초 · 가치 변동성 +4%p"},
-{id:"r4",name:"동네 상권 체인",cost:77000000,boost:70000000,rev:1500000,profit:450000,upkeep:67500,risk:.02,
- benefit:"기업 가치 +7천만 · 매출 +1.5백만/30초",threat:"유지비 6만 7,500원/30초 · 가치 변동성 +2%p"},
-{id:"r5",name:"온라인 쇼핑몰",cost:308000000,boost:280000000,rev:6000000,profit:1800000,upkeep:270000,risk:.035,
- benefit:"기업 가치 +2.8억 · 매출 +6백만/30초",threat:"유지비 27만원/30초 · 가치 변동성 +3.5%p"},
-{id:"r6",name:"물류 스타트업",cost:770000000,boost:700000000,rev:12000000,profit:3000000,upkeep:450000,risk:.045,
- benefit:"기업 가치 +7억 · 매출 +1.2천만/30초",threat:"유지비 45만원/30초 · 가치 변동성 +4.5%p"},
-{id:"r7",name:"핀테크 유니콘",cost:2530000000,boost:2300000000,rev:35000000,profit:11000000,upkeep:1650000,risk:.05,
- benefit:"기업 가치 +23억 · 매출 +3.5천만/30초",threat:"유지비 165만원/30초 · 가치 변동성 +5%p"},
-{id:"r8",name:"글로벌 지주사",cost:5720000000,boost:5200000000,rev:80000000,profit:26000000,upkeep:3900000,risk:.06,
- benefit:"기업 가치 +52억 · 매출 +8천만/30초",threat:"유지비 390만원/30초 · 가치 변동성 +6%p"}
+{id:"r1",name:"경쟁사 알파",cost:165000000,boost:150000000,rev:3000000,profit:900000,upkeep:45000,risk:.02,
+ benefit:"기업 가치 +1.5억 · 매출 +3백만/30초",threat:"유지비 4만 5천원/30초 · 가치 변동성 +2%p"},
+{id:"r2",name:"경쟁사 베타",cost:440000000,boost:400000000,rev:7000000,profit:2200000,upkeep:110000,risk:.03,
+ benefit:"기업 가치 +4억 · 매출 +7백만/30초",threat:"유지비 11만원/30초 · 가치 변동성 +3%p"},
+{id:"r3",name:"경쟁사 감마",cost:1320000000,boost:1200000000,rev:18000000,profit:6000000,upkeep:300000,risk:.04,
+ benefit:"기업 가치 +12억 · 매출 +1.8천만/30초",threat:"유지비 30만원/30초 · 가치 변동성 +4%p"},
+{id:"r4",name:"동네 상권 체인",cost:77000000,boost:70000000,rev:1500000,profit:450000,upkeep:22500,risk:.02,
+ benefit:"기업 가치 +7천만 · 매출 +1.5백만/30초",threat:"유지비 2만 2,500원/30초 · 가치 변동성 +2%p"},
+{id:"r5",name:"온라인 쇼핑몰",cost:308000000,boost:280000000,rev:6000000,profit:1800000,upkeep:90000,risk:.035,
+ benefit:"기업 가치 +2.8억 · 매출 +6백만/30초",threat:"유지비 9만원/30초 · 가치 변동성 +3.5%p"},
+{id:"r6",name:"물류 스타트업",cost:770000000,boost:700000000,rev:12000000,profit:3000000,upkeep:150000,risk:.045,
+ benefit:"기업 가치 +7억 · 매출 +1.2천만/30초",threat:"유지비 15만원/30초 · 가치 변동성 +4.5%p"},
+{id:"r7",name:"핀테크 유니콘",cost:2530000000,boost:2300000000,rev:35000000,profit:11000000,upkeep:550000,risk:.05,
+ benefit:"기업 가치 +23억 · 매출 +3.5천만/30초",threat:"유지비 55만원/30초 · 가치 변동성 +5%p"},
+{id:"r8",name:"글로벌 지주사",cost:5720000000,boost:5200000000,rev:80000000,profit:26000000,upkeep:1300000,risk:.06,
+ benefit:"기업 가치 +52억 · 매출 +8천만/30초",threat:"유지비 130만원/30초 · 가치 변동성 +6%p"}
 ];
 // 공모주(IPO): 시장에 순차적으로 새 종목이 상장됩니다. 모두 원화 거래 종목입니다.
 const IPO_POOL=[
@@ -1196,6 +1197,11 @@ const IPO_POOL=[
 ];
 // 금리연동 채권: 기준금리가 내려가면 가격이 오르고, 올라가면 내려갑니다.
 const BOND={face:100000, coupon:.036, fee:.002};
+// 공매도 대차료: 진입 시 명목가치의 0.02%를 한 번에 냅니다(보유 기간 비용을 미리 반영).
+const SHORT_BORROW_RATE=.0002;
+// 시장 충격: 100억원 이상 대형 주문에만 최대 0.005%의 체결 비용이 붙습니다.
+const MARKET_IMPACT_FLOOR=1e10;
+const MARKET_IMPACT_CAP=.00005;
 // 기업 가치에 따른 기업 등급. 인수·확장으로 가치가 커지면 자동으로 바뀝니다.
 const COMPANY_GRADES=[
 {min:0,name:"스타트업",color:"#64748b"},
@@ -1316,6 +1322,8 @@ const state={
   loanTotal: 0,     // 누적 대출 실행액(상환 업적 판정)
   dividendTotal: 0, // 누적 배당 수령액
   feesTotal: 0,     // 누적 거래 수수료
+  shortBorrowPaid: 0, impactPaid: 0, // 누적 공매도 대차료·시장 충격
+  riskCap: 0,       // 공매도 최대 총노출 배수(0=제한 없음)
   notify: Object.assign({},NOTIFY_DEFAULT),
   auto: {enabled:false, stockPct:60, minCash:1000000, every:60, goldPct:0, estatePct:0, autoSell:false, takeProfit:20, stopLoss:10, rebalance:false, rebStockPct:60, rebBand:5, taxAware:false, taxBudget:0},
   // 환생(영구 성장) 데이터. 일반 진행 초기화와 분리되어 유지됩니다.
@@ -1647,7 +1655,9 @@ function estateVacancyMultiplier(e, expected){
   return worldTickRand("estate-vacancy")<SHOP_VACANCY_RATE?SHOP_VACANCY_MULT:1;
 }
 function estateRentIncome(e, qty, price, rentBonus, expected){
-  return Math.max(0,+qty||0)*Math.max(0,+price||0)*e.rent*(rentBonus==null?1:rentBonus)*estateVacancyMultiplier(e,!!expected);
+  // 개발 단계는 가치뿐 아니라 월세도 올립니다(단계당 +5%, 최대 +25%).
+  const devBonus=1+ESTATE_DEV_RENT_RATE*estateDevLevel(e.id);
+  return Math.max(0,+qty||0)*Math.max(0,+price||0)*e.rent*(rentBonus==null?1:rentBonus)*devBonus*estateVacancyMultiplier(e,!!expected);
 }
 function estateValue(){ return ESTATES.reduce((a,e)=>a + (state.estate&&state.estate[e.id]?state.estate[e.id].qty:0)*estatePrice(e.id),0); }
 function metalPrice(id){ const d=METALS.find(x=>x.id===id); return (state.altPrices && Number.isFinite(state.altPrices[id])) ? state.altPrices[id] : (d?d.price:0); }
@@ -1671,6 +1681,26 @@ function shortLiabilityKRW(){
     const s=stock(p.stockId); if(!s) return a;
     return a + Math.max(0,+s.price||0)*Math.max(0,+p.qty||0)*(isForeignStock(s)?fx.usd:1);
   },0);
+}
+// 공매도 명목가치(현재가 기준). 대차료와 총노출 계산에 씁니다.
+function shortNotionalKRW(){
+  return (Array.isArray(state.shorts)?state.shorts:[]).reduce((a,p)=>{
+    const s=stock(p.stockId); if(!s) return a;
+    return a + Math.max(0,+s.price||0)*Math.max(0,+p.qty||0)*(isForeignStock(s)?fx.usd:1);
+  },0);
+}
+// 진입 전 경고용 총노출(롱+숏)과 고점 대비 낙폭입니다.
+function tradingExposure(){
+  const net=Math.max(1,netAssetsKRW());
+  const long=stockValueKRW(), short=shortNotionalKRW();
+  const peak=Math.max(net,+state.peakNet||0);
+  return {long,short,gross:long+short,net,ratio:(long+short)/net,drawdown:peak>0?Math.max(0,(peak-net)/peak):0};
+}
+// 대형 주문의 시장 충격 비율. 100억원 미만은 0이라 소액 거래·테스트에는 영향이 없습니다.
+function marketImpactRate(s,valueKRW){
+  if(!(valueKRW>=MARKET_IMPACT_FLOOR)) return 0;
+  const turnover=Math.max(1,(+s.volume||0)*s.price*(isForeignStock(s)?fx.usd:1));
+  return Math.min(MARKET_IMPACT_CAP, valueKRW/turnover*.02);
 }
 // 이미 잠긴 공매도 증거금의 합계입니다. 새 공매도는 이 증거금과 현재 환매 부채,
 // 대출을 모두 뺀 여유 현금으로만 추가할 수 있습니다.
@@ -2780,11 +2810,11 @@ function developEstate(id){
   if(lv>=5) return alert("이미 최고 단계(5단계)까지 개발했습니다.");
   const cost=Math.round(estatePrice(id)*ESTATE_DEV_COST_RATE);
   if(state.cash<cost) return alert(`개발 비용 ${won(cost)}이 부족합니다.`);
-  if(!confirmTrade("부동산 개발",`${e.name} ${lv+1}단계 · ${won(cost)} · 가치 +${Math.round(ESTATE_DEV_VALUE_RATE*100)}%`)) return;
+  if(!confirmTrade("부동산 개발",`${e.name} ${lv+1}단계 · ${won(cost)} · 가치 +${Math.round(ESTATE_DEV_VALUE_RATE*100)}% · 월세 +${Math.round(ESTATE_DEV_RENT_RATE*100)}%`)) return;
   state.cash-=cost;
   state.estateDev=Object.assign({},state.estateDev,{[id]:lv+1});
-  addLog(`🏗️ 부동산 개발: ${e.name} ${lv+1}단계 (${won(cost)}) · 가치 +${Math.round(ESTATE_DEV_VALUE_RATE*100)}%`);
-  notify("system","부동산 개발",`${e.name} ${lv+1}단계 · 자산 가치 +${Math.round(ESTATE_DEV_VALUE_RATE*100)}%`);
+  addLog(`🏗️ 부동산 개발: ${e.name} ${lv+1}단계 (${won(cost)}) · 가치 +${Math.round(ESTATE_DEV_VALUE_RATE*100)}% · 월세 +${Math.round(ESTATE_DEV_RENT_RATE*100)}%`);
+  notify("system","부동산 개발",`${e.name} ${lv+1}단계 · 자산 가치 +${Math.round(ESTATE_DEV_VALUE_RATE*100)}% · 월세 +${Math.round(ESTATE_DEV_RENT_RATE*100)}%`);
   if(!OFFLINE_REPLAY){ saveGame(); portfolio(); update(); }
 }
 function sellEstate(id){
@@ -2880,10 +2910,23 @@ function marketBuyShares(s,qty,account){
   ensureAdvancedState();
   qty=Math.floor(+qty||0); if(!s||qty<=0) return false;
   const acct=TAX_ACCOUNTS.includes(account)?account:state.tax.mode, foreign=isForeignStock(s);
-  const unit=s.price*(1+stockFeeRate()), cost=unit*qty, principalKRW=s.price*qty*(foreign?fx.usd:1);
+  let principalKRW=s.price*qty*(foreign?fx.usd:1);
+  let impact=marketImpactRate(s,principalKRW);
+  let unit=s.price*(1+stockFeeRate()+impact), cost=unit*qty;
+  const budget=foreign?state.usd:state.cash;
+  // 시장 충격 때문에 현금이 모자라면 수량을 줄여 체결합니다(대형 주문 부분 체결).
+  if(impact>0 && cost>budget){
+    qty=Math.floor(budget/unit);
+    if(qty<=0) return false;
+    principalKRW=s.price*qty*(foreign?fx.usd:1);
+    impact=marketImpactRate(s,principalKRW);
+    unit=s.price*(1+stockFeeRate()+impact); cost=unit*qty;
+  }
+  const impactKRW=principalKRW*impact;
   if(!canTaxContribute(acct,principalKRW)) return false;
   if(foreign ? state.usd<cost : state.cash<cost) return false;
   if(foreign) state.usd-=cost; else state.cash-=cost;
+  state.impactPaid=(+state.impactPaid||0)+impactKRW;
   s.avgBuy=((s.avgBuy*s.own)+unit*qty)/(s.own+qty);
   s.own+=qty;
   addTaxContribution(acct,principalKRW);
@@ -2926,12 +2969,14 @@ function marketSellShares(s,qty,account){
   const foreign=isForeignStock(s);
   const grossNative=s.price*qty;
   const tradeTaxNative=grossNative*tradeTaxRate();
-  const revenue=s.price*(1-stockFeeRate()-tradeTaxRate())*qty;
+  const impact=marketImpactRate(s,grossNative*(foreign?fx.usd:1));
+  const revenue=s.price*(1-stockFeeRate()-tradeTaxRate()-impact)*qty;
   // FIFO 로트의 취득원가를 세금·실현손익 계산에 사용합니다.
   const profit=revenue-consumeTaxLots(s,qty,acct);
   const profitKRW=foreign?profit*fx.usd:profit;
   state.tradeTaxPaid=(state.tradeTaxPaid||0)+(foreign?tradeTaxNative*fx.usd:tradeTaxNative);
   recordTaxLedger({kind:"trade",label:"증권거래세",account:acct,base:foreign?grossNative*fx.usd:grossNative,rate:tradeTaxRate(),tax:foreign?tradeTaxNative*fx.usd:tradeTaxNative,loan:0,note:`${s.name} ${qty}주 매도 · 수수료 별도`});
+  state.impactPaid=(+state.impactPaid||0)+grossNative*impact*(foreign?fx.usd:1);
   if(foreign){ state.usd+=revenue; s.realizedProfit+=profitKRW; } else { state.cash+=revenue; s.realizedProfit+=profit; }
   s.own-=qty; if(s.own===0) s.avgBuy=0;
   recordTrade(s,"sell",qty,s.price,profitKRW);
@@ -2949,14 +2994,21 @@ function shortStock(stockId,qty){
   if(qty<=0) return alert("공매도 수량을 입력해 주세요.");
   const foreign=isForeignStock(s);
   const valueKRW=s.price*qty*(foreign?fx.usd:1);
+  const projectedExposure=(stockValueKRW()+shortNotionalKRW()+valueKRW)/Math.max(1,netAssetsKRW());
+  const cap=Math.max(0,+state.riskCap||0);
+  if(cap>0 && projectedExposure>cap) return alert(`설정한 최대 총노출 ${cap}배를 넘습니다. 진입 후 ${projectedExposure.toFixed(1)}배 · 현재 ${tradingExposure().ratio.toFixed(1)}배.`);
   const marginNeed=valueKRW*0.3;
   // 공매도 대금은 현금에 들어오지만 그 돈으로 다시 증거금을 통과하면
   // 포지션 규모가 무한히 커집니다. 기존 증거금·환매 부채·대출을 제외한 여유분만 인정합니다.
   const availableKRW=availableShortMarginKRW();
   if(availableKRW<marginNeed) return alert(`공매도에는 포지션의 30%(${won(marginNeed)}) 이상의 여유 현금이 필요합니다. 현재 여유 ${won(availableKRW)}.`);
-  if(!confirmTrade("공매도",`${s.name} ${qty}주 @ ${foreign?usdStr(s.price):won(s.price)} · 증거금 ${won(marginNeed)}`)) return;
-  const proceeds=s.price*qty*(1-stockFeeRate());
+  if(!confirmTrade("공매도",`${s.name} ${qty}주 @ ${foreign?usdStr(s.price):won(s.price)} · 증거금 ${won(marginNeed)}\n진입 후 총노출 ${projectedExposure.toFixed(1)}배 (권장 7배 이하)`)) return;
+  const impact=marketImpactRate(s,valueKRW);
+  const borrowNative=s.price*qty*SHORT_BORROW_RATE;
+  const proceeds=s.price*qty*(1-stockFeeRate()-impact-SHORT_BORROW_RATE);
   state.feesTotal=(state.feesTotal||0)+valueKRW*stockFeeRate();
+  state.impactPaid=(+state.impactPaid||0)+valueKRW*impact;
+  state.shortBorrowPaid=(+state.shortBorrowPaid||0)+borrowNative*(foreign?fx.usd:1);
   if(foreign) state.usd+=proceeds; else state.cash+=proceeds;
   ensureShorts().push({id:`sh${Date.now()}${Math.floor(Math.random()*1000)}`,stockId,qty,entry:s.price,margin:marginNeed,at:state.marketSeconds});
   addLog(`🔻 공매도: ${s.name} ${qty}주 @ ${foreign?usdStr(s.price):won(s.price)}`);
@@ -2969,8 +3021,10 @@ function coverShort(id,qty,force){
   qty=Math.min(Math.floor(+qty||pos.qty)||pos.qty,pos.qty);
   const beforeQty=pos.qty;
   const foreign=isForeignStock(s);
-  const cost=s.price*qty*(1+stockFeeRate());
+  const impact=marketImpactRate(s,s.price*qty*(foreign?fx.usd:1));
+  const cost=s.price*qty*(1+stockFeeRate()+impact);
   state.feesTotal=(state.feesTotal||0)+(s.price*qty*(foreign?fx.usd:1))*stockFeeRate();
+  state.impactPaid=(+state.impactPaid||0)+(s.price*qty*(foreign?fx.usd:1))*impact;
   if(!force && (foreign ? state.usd<cost : state.cash<cost)) return alert("환매에 필요한 현금이 부족합니다.");
   if(foreign){
     if(state.usd<cost){
@@ -2997,6 +3051,10 @@ function coverShort(id,qty,force){
   saveGame(); update(); if(activePage()==="short") shortPage();
 }
 function coverShortAll(){ ensureShorts().slice().forEach(p=>coverShort(p.id,p.qty)); }
+function setRiskCap(v){
+  state.riskCap=Math.max(0,Math.min(20,Math.floor(+v||0)));
+  saveGame(); shortPage();
+}
 // 가격이 진입가 대비 30% 오르면 증거금이 녹아 강제 청산됩니다.
 function checkShortMargins(){
   ensureShorts().slice().forEach(p=>{
@@ -4652,7 +4710,9 @@ function costTotals(){
   const tradeTax=Math.max(0,+state.tradeTaxPaid||0);
   const wealthFee=Math.max(0,+state.wealthFeePaid||0);
   const loanInterest=Math.max(0,+state.loanInterestPaid||0);
-  return {fees,tradeTax,wealthFee,loanInterest,total:fees+tradeTax+wealthFee+loanInterest};
+  const borrow=Math.max(0,+state.shortBorrowPaid||0);
+  const impact=Math.max(0,+state.impactPaid||0);
+  return {fees,tradeTax,wealthFee,loanInterest,borrow,impact,total:fees+tradeTax+wealthFee+loanInterest+borrow+impact};
 }
 function recordTaxLedger(entry){
   ensureTaxLedger();
@@ -6747,7 +6807,7 @@ function realestatePage(){
     </section>
     <section class="section"><h3>부동산</h3><div class="asset-cards">${cards}</div></section>
     <section class="section"><h3>실물자산 (금·은)</h3><div class="asset-cards">${metals}</div></section>
-    <section class="section"><div class="panel muted-sm">임대 수익은 60초마다, 유지비는 같은 주기로 차감됩니다. 상가는 5% 확률로 공실이 나 월세가 절반이 되며, 표시 월세는 이를 반영한 기대값입니다. 부동산 가격은 15초마다 변동하고, 환생의 임대 노하우 업그레이드가 월세에 적용됩니다.</div></section>`;
+    <section class="section"><div class="panel muted-sm">임대 수익은 60초마다, 유지비는 같은 주기로 차감됩니다. 상가는 5% 확률로 공실이 나 월세가 절반이 되며, 표시 월세는 이를 반영한 기대값입니다. 부동산 가격은 15초마다 변동하고, 환생의 임대 노하우 업그레이드가 월세에 적용됩니다. 개발은 단계마다 가치 +12%와 월세 +5%를 함께 올립니다(최대 5단계).</div></section>`;
 }
 
 // ── 기업 경영 ───────────────────────────────────────────────
@@ -7762,6 +7822,9 @@ const SAVE_STATE_SPEC={
   tradeTaxPaid:SAVE_NUM(0,1e18),
   wealthFeePaid:SAVE_NUM(0,1e18),
   loanInterestPaid:SAVE_NUM(0,1e18),
+  shortBorrowPaid:SAVE_NUM(0,1e18),
+  impactPaid:SAVE_NUM(0,1e18),
+  riskCap:SAVE_INT(0,20),
   bankruptcies:SAVE_INT(0,1e6),
   lastBankruptAt:SAVE_NUM(0,1e9),
   lastBankruptDebt:SAVE_NUM(0,1e18),
@@ -7909,6 +7972,8 @@ function applySaveData(data) {
     if(!Number.isFinite(state[k]) || state[k] < 0) state[k] = 0;
   });
   if(!Number.isFinite(+state.loanInterestPaid) || +state.loanInterestPaid < 0) state.loanInterestPaid = 0;
+  ["shortBorrowPaid","impactPaid"].forEach(k=>{ if(!Number.isFinite(+state[k]) || +state[k] < 0) state[k] = 0; });
+  state.riskCap = Math.max(0, Math.min(20, Math.floor(+state.riskCap || 0)));
   ["bankruptcies","lastBankruptAt","lastBankruptDebt"].forEach(k=>{ if(!Number.isFinite(+state[k]) || +state[k] < 0) state[k] = 0; });
   if(!Number.isFinite(+state.lastBankruptNet)) state.lastBankruptNet = 0;
   if((state.loan||0)>0 && !(state.loanRate>0)) state.loanRate=TAX_DEBT_RATE;
@@ -8071,6 +8136,7 @@ function clearGame(skipConfirm){
   state.loanTotal = 0;
   state.dividendTotal = 0;
   state.feesTotal = 0;
+  state.shortBorrowPaid = 0; state.impactPaid = 0; state.riskCap = 0;
   state.daily = {date:"",counts:{},claimed:{}};
   state.paused = false;
   state.speed = 1;
@@ -8986,9 +9052,15 @@ function shortPage(){
     return `<div class="holding-row compact"><b>${s.name}</b><span>${p.qty}주 · 진입 ${px(p.entry)}</span><span>현재 ${px(s.price)}</span><span class="${pnl>=0?"up":"down"}">${won(pnl)}</span><span class="${danger?"down":"muted-sm"}">${danger?"⚠ 마진콜 임박":"유지"}</span><button class="ghost" onclick="coverShort('${p.id}')">환매</button></div>`;
   }).join(""):`<div class="empty-state small"><b>공매도 포지션이 없습니다</b><p>가격이 내려갈 것 같으면 주식을 빌려 먼저 팔고, 나중에 싸게 되사서 차익을 낼 수 있습니다.</p></div>`;
   const realized=state.shortRealized||0;
+  const exp=tradingExposure(), riskCap=Math.max(0,+state.riskCap||0);
   $("short").innerHTML=`${pageHeader("FINANCE","공매도","주식을 빌려 먼저 팔고, 나중에 되사서 차익을 노립니다. 가격이 오르면 손실이 커집니다.")}
   ${financeTabs("short")}
-  <div class="notice">공매도는 포지션 가치의 <b>30% 이상 여유 현금</b>이 있어야 열 수 있고, 가격이 진입가보다 <b>30% 오르면 마진콜(강제 청산)</b>됩니다. 여유 현금은 기존 공매도 증거금·환매 부채·대출을 제외한 금액입니다. 매도 대금은 현금에 들어오지만 총자산에서는 현재가로 되사야 할 부채를 함께 뺍니다. 환매 수수료가 붙고, 현금이 부족하면 부족분이 대출로 전환될 수 있습니다.</div>
+  <div class="notice">공매도는 포지션 가치의 <b>30% 이상 여유 현금</b>이 있어야 열 수 있고, 가격이 진입가보다 <b>30% 오르면 마진콜(강제 청산)</b>됩니다. 여유 현금은 기존 공매도 증거금·환매 부채·대출을 제외한 금액입니다. 매도 대금은 현금에 들어오지만 총자산에서는 현재가로 되사야 할 부채를 함께 뺍니다. 환매 수수료와 <b>진입 시 명목가치 0.02%의 대차료</b>가 붙고, 현금이 부족하면 부족분이 대출로 전환될 수 있습니다.</div>
+  <div class="panel" style="margin-top:10px">
+    <div class="kpis"><div class="kpi"><small>총노출</small><b class="${exp.ratio>7?"down":""}">${exp.ratio.toFixed(2)}배</b><span class="delta">(롱+숏) / 순자산</span></div><div class="kpi"><small>고점 대비 낙폭</small><b class="${exp.drawdown>0?"down":""}">${(exp.drawdown*100).toFixed(1)}%</b></div><div class="kpi"><small>최대 노출 설정</small><b>${riskCap?riskCap+"배":"제한 없음"}</b></div></div>
+    <div class="button-row" style="margin-top:8px">${[3,5,7,0].map(v=>`<button class="${riskCap===v?"buy":"ghost"}" onclick="setRiskCap(${v})">${v?v+"배":"해제"}</button>`).join("")}</div>
+    <p class="muted-sm" style="margin-top:6px">총노출이 높을수록 작은 가격 변동에도 순자산이 크게 흔들립니다. 설정한 배수를 넘는 공매도는 실행 전에 차단됩니다. 고점 대비 낙폭은 이번 진행에서 가장 높았던 순자산 대비 현재 하락률입니다.</p>
+  </div>
   <div class="panel">
     <div class="inline-form">
       <label>종목<select id="short-stock">${stocks.filter(s=>!isIndexFund(s)).map(s=>`<option value="${s.id}">${s.name}</option>`).join("")}</select></label>
@@ -9188,10 +9260,10 @@ function taxPanelHtml(){
     <div class="kpis" style="margin-top:10px"><div class="kpi"><small>${t.mode==="general"?"일반":t.mode==="isa"?"ISA":"연금"} 실현손익</small><b>${won(accountRealized)}</b></div><div class="kpi"><small>이번 연도 납부</small><b>${won(yearPaid)}</b><span class="delta">소득세 기준</span></div><div class="kpi"><small>누적 납부</small><b>${won(totalTaxPaid())}</b><span class="delta">거래세 ${won(state.tradeTaxPaid||0)} 포함</span></div><div class="kpi"><small>이월 손실</small><b>${won(t.carryLoss||0)}</b><span class="delta">차감 가능 ${won(t.carryLossBase||0)}</span></div></div>
     <div class="section-head tax-sec-head" style="margin-top:14px"><h3>누적 비용</h3><span class="pill">이번 진행 · 합계 ${won(costs.total)}</span></div>
     <div class="cost-list">
-      ${[["거래 수수료",costs.fees],["증권거래세",costs.tradeTax],["자산관리 수수료",costs.wealthFee],["대출 이자",costs.loanInterest]].map(([label,v])=>`<div class="cost-row"><span>${label}</span><b>${won(v)}</b></div>`).join("")}
+      ${[["거래 수수료",costs.fees],["증권거래세",costs.tradeTax],["자산관리 수수료",costs.wealthFee],["대출 이자",costs.loanInterest],["공매도 대차료",costs.borrow],["시장 충격",costs.impact]].map(([label,v])=>`<div class="cost-row"><span>${label}</span><b>${won(v)}</b></div>`).join("")}
       <div class="cost-row total"><span>합계</span><b>${won(costs.total)}</b></div>
     </div>
-    <p class="muted-sm" style="margin-top:6px">수수료는 매수·매도·공매도·환매에 붙은 금액, 거래세는 매도 대금에서 차감된 금액, 관리 수수료와 대출 이자는 순자산에서 빠져나간 금액입니다. 새 진행을 시작하면 다시 0부터 쌓입니다.</p>
+    <p class="muted-sm" style="margin-top:6px">수수료는 매수·매도·공매도·환매에 붙은 금액, 거래세는 매도 대금에서 차감된 금액, 관리 수수료와 대출 이자는 순자산에서 빠져나간 금액입니다. 공매도 대차료는 진입 시, 시장 충격은 100억원 이상 주문의 체결 비용으로 각각 쌓입니다. 새 진행을 시작하면 다시 0부터 쌓입니다.</p>
     <div class="section-head tax-sec-head" style="margin-top:14px"><h3>세금 납부 원장</h3><span class="pill">어디서 얼마가 빠졌는지 전부 기록</span></div>
     ${taxLedgerHtml()}
     ${debt>0?`<div class="notice" style="margin-top:10px;background:#fff1f2;border-color:#fecdd3;color:#9f1239"><b>대출 부채 ${won(debt)}</b> · 연 ${(debtRate*100).toFixed(1)}% · 다음 15초 이자 약 ${won(debt*debtRate*.015)}<br>세금을 현금으로 낼 수 없으면 부족분이 자동으로 대출 잔액에 더해집니다. 순자산은 총자산에서 이 부채를 뺀 값입니다.</div>`:""}

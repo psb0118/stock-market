@@ -13,7 +13,7 @@ const data = g.run(`(()=>{
     const net=expectedRent-e.upkeep;
     let devCost=0;
     for(let lv=0;lv<5;lv++) devCost+=Math.round(e.price*(1+ESTATE_DEV_VALUE_RATE*lv)*ESTATE_DEV_COST_RATE);
-    return {id:e.id,name:e.name,rent:e.rent,upkeep:e.upkeep,net,netPay:e.price*net,payback:net>0?60/net/3600:Infinity,devCost,devValue:e.price*ESTATE_DEV_VALUE_RATE*5,vacancy:e.id==="shop"?SHOP_VACANCY_RATE:0};
+    return {id:e.id,name:e.name,rent:e.rent,upkeep:e.upkeep,net,netPay:e.price*net,payback:net>0?60/net/3600:Infinity,devCost,devValue:e.price*ESTATE_DEV_VALUE_RATE*5,devRent:e.price*e.rent*ESTATE_DEV_RENT_RATE*5*(1-(e.id==="shop"?SHOP_VACANCY_RATE*(1-SHOP_VACANCY_MULT):0)),vacancy:e.id==="shop"?SHOP_VACANCY_RATE:0};
   });
   let cumulative=0;
   const levels=COMPANY_LEVELS.map((d,i)=>{
@@ -38,9 +38,9 @@ const won = n => {
 };
 const hours = h => Number.isFinite(h) ? `${h.toFixed(1)}h` : '-';
 console.log('== 부동산 ==');
-console.log('자산              순수익/60초   회수      개발5단계 비용/가치상승   공실');
+console.log('자산              순수익/60초   회수      개발5단계 비용/가치상승/월세증가   공실');
 for (const e of data.estates) {
-  console.log(`${e.name.padEnd(12)} ${won(e.netPay).padStart(9)}  ${hours(e.payback).padStart(7)}  ${won(e.devCost).padStart(8)} / ${won(e.devValue).padEnd(8)} ${e.vacancy ? `${Math.round(e.vacancy * 100)}%` : '-'}`);
+  console.log(`${e.name.padEnd(12)} ${won(e.netPay).padStart(9)}  ${hours(e.payback).padStart(7)}  ${won(e.devCost).padStart(8)} / ${won(e.devValue).padEnd(8)} / ${won(e.devRent).padEnd(8)} ${e.vacancy ? `${Math.round(e.vacancy * 100)}%` : '-'}`);
 }
 console.log('\n== 기업 ==');
 console.log('레벨  비용          누적비용      순이익/30초   30%배당/30초  회수');

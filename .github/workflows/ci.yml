@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Audit HTML escapes
+        run: npm run audit
+      - name: Run tests
+        run: npm test
+      - name: Trillion benchmark
+        run: npm run trillion:check
