@@ -1129,6 +1129,9 @@ const BANKS=[
 const ESTATE_DEV_COST_RATE=.10; // 개발 1단계 비용(현재 시세의 10%)
 const ESTATE_DEV_VALUE_RATE=.12; // 개발 1단계 가치 상승(기준가의 12%)
 const ESTATE_DEV_RENT_RATE=.05; // 개발 1단계 월세 상승(5%)
+// 환생한 런은 새 시작 자금으로도 부동산에 참여할 수 있도록 기준가의 10%에서
+// 시장을 다시 시작합니다. 첫 런은 기존 기준가를 그대로 사용합니다.
+const REBIRTH_ESTATE_PRICE_RATE=.10;
 const SHOP_VACANCY_RATE=.05; // 상가 월세 정산 때 공실이 날 확률
 const SHOP_VACANCY_MULT=.5; // 공실이 나면 월세를 절반만 받음
 const ESTATES=[
@@ -1346,6 +1349,7 @@ const state={
   bankruptcies: 0, lastBankruptAt: 0, lastBankruptDebt: 0, lastBankruptNet: 0, // 파산 기록
   gatesSeen: {},      // 이미 알린 자산 게이트(중복 알림 방지)
   estateDev: {},      // 부동산 개발 단계(10억 게이트)
+  estateMarket: "base", // 부동산 시장 기준: base(첫 런) · rebirth(환생 후 낮은 시작가)
   perks: {drip:false, taxConsulting:false}, // 게이트 혜택 스위치
   // 자동 수익(기업·주식 배당, 채권 이자, 임대료) 처리 방식: auto 즉시 지급 · manual 모아 받기 · off 받지 않음
   autoIncome: {mode:"auto", pending:0, detail:{}, skipped:0},
@@ -1641,9 +1645,14 @@ function creditStockBonus(profitKRW){
 function estateDevLevel(id){ return Math.max(0,Math.min(5,Math.floor(+((state.estateDev||{})[id])||0))); }
 // 시세는 개발 배수를 빼고 저장합니다. 개발 배수를 시세에 곱한 값을 다시 다음 시세의
 // 기준으로 쓰면 15초마다 12%씩 복리로 불어나 억이 순식간에 조 단위가 됩니다.
+function estateStartPrice(e){
+  const rate=state.estateMarket==="rebirth"?REBIRTH_ESTATE_PRICE_RATE:1;
+  return Math.max(1,Math.round((e&&+e.price||0)*rate));
+}
 function estateBasePrice(id){
   const d=ESTATES.find(x=>x.id===id);
-  const fallback=d?d.price:0;
+  // 시세가 아직 없는 새 런(특히 환생 직후)은 이번 런의 시작가에서 출발합니다.
+  const fallback=d?estateStartPrice(d):0;
   const raw=(state.altPrices && Number.isFinite(+state.altPrices[id])) ? +state.altPrices[id] : fallback;
   if(!(raw>0)) return fallback;
   // 구버전에서 개발 배수가 누적된 시세는 정상 범위로 되돌립니다.
@@ -3398,7 +3407,9 @@ function tickAlt(){
     // 개발 배수는 estatePrice()에서만 적용하고, 시세 자체는 개발 전 기준가로 움직입니다.
     const p=estateBasePrice(e.id);
     const shock=ar(10+ei)<.03?(ar(20+ei)-.5)*.12:0;
-    state.altPrices[e.id]=Math.max(Math.round(e.price*.35),Math.round(p*(1+(ar(30+ei)-.5)*e.vol+shock)));
+    // 하한도 이번 런의 시작가에 비례해야 환생 후 낮은 시세가 기준가로 튀지 않습니다.
+    const floor=Math.max(1,Math.round(estateStartPrice(e)*.35));
+    state.altPrices[e.id]=Math.max(floor,Math.round(p*(1+(ar(30+ei)-.5)*e.vol+shock)));
   });
   METALS.forEach((m,mi)=>{
     const p=metalPrice(m.id);
@@ -6796,6 +6807,7 @@ function dashboardPage(){
 // ── 부동산 · 실물자산 ────────────────────────────────────────
 function realestatePage(){
   const rentBonus=rebirthBonus("estate",.04);
+  const marketNote=state.estateMarket==="rebirth"?`<div class="notice"><b>환생 후 시세</b> · 이번 런은 부동산 기준가의 ${Math.round(REBIRTH_ESTATE_PRICE_RATE*100)}%에서 시작합니다. 다음 환생 전까지 이 낮은 시세가 유지됩니다.</div>`:"";
   const rent=ESTATES.reduce((a,e)=>a+estateRentIncome(e,((state.estate[e.id]||{}).qty||0),estatePrice(e.id),rentBonus,true),0);
   const upkeep=ESTATES.reduce((a,e)=>a+(((state.estate[e.id]||{}).qty||0)*estatePrice(e.id)*e.upkeep),0);
   const cards=ESTATES.map(e=>{
@@ -6827,6 +6839,7 @@ function realestatePage(){
   }).join("");
   const gold=state.metals.gold||{qty:0}, silver=state.metals.silver||{qty:0};
   $("realestate").innerHTML=`${pageHeader("ASSETS","부동산 · 실물자산","임대 수익과 시세 차익을 함께 노리는 실물 자산입니다.",`<span class="pill">보유 평가 ${won(estateValue()+metalValue())}</span>`)}
+    ${marketNote}
     <section class="kpi-strip">
       <div class="metric"><small>부동산 평가</small><b data-live="estateShort">${wonShort(estateValue())}</b></div>
       <div class="metric"><small>월세 수입(60초)</small><b data-live="estateRent">${won(rent)}</b><span class="muted-sm">유지비 <span data-live="estateUpkeep">${won(upkeep)}</span></span></div>
@@ -6836,7 +6849,7 @@ function realestatePage(){
     </section>
     <section class="section"><h3>부동산</h3><div class="asset-cards">${cards}</div></section>
     <section class="section"><h3>실물자산 (금·은)</h3><div class="asset-cards">${metals}</div></section>
-    <section class="section"><div class="panel muted-sm">임대 수익은 60초마다, 유지비는 같은 주기로 차감됩니다. 상가는 5% 확률로 공실이 나 월세가 절반이 되며, 표시 월세는 이를 반영한 기대값입니다. 부동산 가격은 15초마다 변동하고, 환생의 임대 노하우 업그레이드가 월세에 적용됩니다. 개발은 단계마다 가치 +12%와 월세 +5%를 함께 올립니다(최대 5단계).</div></section>`;
+    <section class="section"><div class="panel muted-sm">임대 수익은 60초마다, 유지비는 같은 주기로 차감됩니다. 상가는 5% 확률로 공실이 나 월세가 절반이 되며, 표시 월세는 이를 반영한 기대값입니다. 부동산 가격은 15초마다 변동하고, 환생 후에는 기준가의 ${Math.round(REBIRTH_ESTATE_PRICE_RATE*100)}%에서 새 런을 시작합니다. 환생의 임대 노하우 업그레이드가 월세에 적용되며, 개발은 단계마다 가치 +12%와 월세 +5%를 함께 올립니다(최대 5단계).</div></section>`;
 }
 
 // ── 기업 경영 ───────────────────────────────────────────────
@@ -7148,6 +7161,7 @@ function confirmRebirth(){
   openModal("환생 확인",`<p>환생하면 현재 진행이 초기화되고 <b>${pts} P</b>와 영구 업그레이드를 얻습니다.</p>
     <div class="kpis" style="margin-top:10px"><div class="kpi"><small>현재 순자산</small><b>${won(net)}</b></div><div class="kpi"><small>예상 포인트</small><b>${pts} P</b></div><div class="kpi"><small>새 시작 자금</small><b>${won(rebirthStartCash())}</b></div></div>
     <p class="muted-sm" style="margin-top:10px">유지: 환생 횟수·포인트·업그레이드·업적·도감·설정<br>초기화: 현금·주식·금융상품·부동산·기업·대출·미션 진행</p>
+    <p class="muted-sm" style="margin-top:6px">환생 후 부동산 시세는 기준가의 ${Math.round(REBIRTH_ESTATE_PRICE_RATE*100)}%로 낮게 재설정됩니다.</p>
     <label class="check" style="margin-top:10px"><input id="rebirth-check" type="checkbox"> 위 내용을 확인했습니다</label>
     <button class="sell" style="width:100%;margin-top:12px" onclick="rebirthNow()">환생 실행</button>`);
 }
@@ -7188,7 +7202,9 @@ function resetRunForRebirth(){
   state.daily={date:"",counts:{},claimed:{}}; state.weekly={key:"",counts:{},claimed:{}};
   state.estate={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}};
   state.estateDev={};
-  state.company=null; state.altPrices={}; state.economy=Object.assign({},ECON_DEFAULT);
+  state.company=null; state.altPrices={};
+  state.estateMarket=ensureRebirth().count>0?"rebirth":"base";
+  state.economy=Object.assign({},ECON_DEFAULT);
   state.auto=Object.assign({},state.auto,{enabled:false});
   state.peakNet=start; state.altRealized=0; state.rewardedGrade=0; state.targetGoal=1000000000;
   state.seasonBase=start; state.seasonBaseIndex=marketIndex(); state.reportMonth=seasonKey();
@@ -7943,6 +7959,7 @@ function applySaveData(data) {
   // 진행만 되돌린 뒤 같은 순자산으로 환생 포인트를 다시 받는 우회를 막습니다.
   const incomingRebirths=saveRebirthCount(data);
   if(incomingRebirths!=null && incomingRebirths < ensureRebirth().count) throw Object.assign(new Error("stale_rebirth"),{code:"stale_rebirth"});
+  const incomingEstateMarket=(data.state&&["base","rebirth"].includes(data.state.estateMarket))?data.state.estateMarket:null;
   if(data.state) Object.assign(state, data.state);
   if(data.fx) Object.assign(fx, data.fx);
   // 공모주로 상장된 종목을 먼저 복원해야 저장된 가격·보유량을 적용할 수 있습니다.
@@ -8065,13 +8082,24 @@ function applySaveData(data) {
   // 확장 자산 기본값/정규화(구버전 세이브 호환)
   if(!state.estate||typeof state.estate!=="object") state.estate={};
   ESTATES.forEach(e=>{ const h=state.estate[e.id]; if(!h||typeof h!=="object") { delete state.estate[e.id]; return; } h.qty=Math.max(0,Math.floor(+h.qty||0)); h.avgBuy=Math.max(0,+h.avgBuy||0); if(!h.qty) delete state.estate[e.id]; });
+  // 구버전에는 시장 기준 표시가 없습니다. 환생한 런인데 보유 부동산이 없으면
+  // 새 낮은 시세로 이전하고, 보유 중이면 평가액이 갑자기 급락하지 않도록 기존 시세를 지킵니다.
+  if(!incomingEstateMarket){
+    const hasEstate=ESTATES.some(e=>{ const h=state.estate[e.id]; return h&&+h.qty>0; });
+    state.estateMarket=(ensureRebirth().count>0&&!hasEstate)?"rebirth":"base";
+    if(state.estateMarket==="rebirth"){
+      if(!state.altPrices||typeof state.altPrices!=="object") state.altPrices={};
+      ESTATES.forEach(e=>{ delete state.altPrices[e.id]; });
+    }
+  }
+  if(state.estateMarket==="rebirth" && ensureRebirth().count<=0) state.estateMarket="base";
   if(!state.metals||typeof state.metals!=="object") state.metals={};
   METALS.forEach(m=>{ const h=state.metals[m.id]; if(!h||typeof h!=="object"){ state.metals[m.id]={qty:0,avg:0}; return; } h.qty=Math.max(0,+h.qty||0); h.avg=Math.max(0,+h.avg||0); });
   if(!state.altPrices||typeof state.altPrices!=="object") state.altPrices={};
   ESTATES.forEach(e=>{
     const p=+state.altPrices[e.id];
-    // 개발 배수가 누적된 구버전 시세(정상 범위의 20배 초과)는 기준가로 복구합니다.
-    if(!Number.isFinite(p)||p<=0||p>e.price*20) state.altPrices[e.id]=e.price;
+    // 개발 배수가 누적된 구버전 시세(정상 범위의 20배 초과)는 이번 런의 시작가로 복구합니다.
+    if(!Number.isFinite(p)||p<=0||p>e.price*20) state.altPrices[e.id]=estateStartPrice(e);
   });
   METALS.forEach(m=>{ if(!Number.isFinite(state.altPrices[m.id])||state.altPrices[m.id]<=0) state.altPrices[m.id]=m.price; });
   if(state.company && typeof state.company==="object"){
@@ -8176,7 +8204,9 @@ function clearGame(skipConfirm){
   state.auto = Object.assign({},state.auto,{enabled:false});
   state.labor={shifts:0,earned:0,lastAt:{},warned:false,xp:0,points:0,stamina:100,recoverAt:Date.now(),skills:{focus:0,stamina:0,service:0}};
   state.estate={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}}; state.company=null;
-  state.altPrices={}; state.economy=Object.assign({},ECON_DEFAULT);
+  state.altPrices={};
+  state.estateMarket=ensureRebirth().count>0?"rebirth":"base";
+  state.economy=Object.assign({},ECON_DEFAULT);
   state.weekly={key:"",counts:{},claimed:{}}; state.special={}; state.streak={days:1,last:"",best:1};
   state.dex={stocks:{},products:{},estates:{},metals:{},company:false}; state.peakNet=START_CASH; state.altRealized=0;
   state.gatesSeen={}; state.estateDev={}; state.perks={drip:false,taxConsulting:false};

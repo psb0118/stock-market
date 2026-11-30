@@ -1039,6 +1039,45 @@ const RESET = total => `
   check('설정 페이지에 속도·알림·데이터 저장 안내', pageText.includes('게임 속도') && pageText.includes('알림') && pageText.includes('수동 저장') && !pageText.includes('설정만 초기화'));
 }
 
+// ── 환생 후 부동산 시장 재설정 ───────────────────────────────
+{
+  const g = createGame();
+  const before = g.run(`({market:state.estateMarket, land:estatePrice("land"), base:ESTATES.find(e=>e.id==="land").price})`);
+  check('첫 런 부동산 시세는 기존 기준가 유지', before.market === "base" && before.land === before.base, JSON.stringify(before));
+
+  const after = g.run(`(()=>{
+    clearGame(true); ensureRebirth().upgrades.start=10;
+    state.cash=120000000; state.peakNet=120000000; state.settings.confirmTrades=false;
+    rebirthNow(true);
+    const startCash=rebirthStartCash();
+    buyEstate("land");
+    return {market:state.estateMarket, prices:ESTATES.map(e=>estatePrice(e.id)), base:ESTATES.map(e=>e.price), startCash, cashAfter:state.cash, landQty:(state.estate.land||{}).qty||0};
+  })()`);
+  check('환생 후 부동산 시세가 기준가의 10%로 재설정', after.market === "rebirth" && after.prices.every((p,i)=>p===Math.round(after.base[i]*0.1)), JSON.stringify(after));
+  check('환생 직후 부동산 시세는 낮은 수준에서 유지', after.prices.every((p,i)=>p<after.base[i]*0.2), JSON.stringify(after.prices));
+  check('환생 후 시작 자금으로 저렴해진 부동산 매수 가능', after.startCash === 20000000 && after.landQty === 1 && after.cashAfter === after.startCash - after.prices[3], JSON.stringify(after));
+
+  const ticked = g.run(`(()=>{ tickAlt(); return ESTATES.map(e=>estatePrice(e.id)); })()`);
+  check('환생 후 15초 시세 변동도 낮은 수준', ticked.every((p,i)=>p<after.base[i]*0.2), JSON.stringify(ticked));
+
+  const reloaded = g.run(`(()=>{
+    const data=JSON.parse(JSON.stringify(buildSaveData()));
+    state.estateMarket="base"; state.altPrices={};
+    applySaveData(data);
+    return {market:state.estateMarket, prices:ESTATES.map(e=>estatePrice(e.id))};
+  })()`);
+  check('환생 후 낮은 시세가 저장·복원됨', reloaded.market==="rebirth" && reloaded.prices.every((p,i)=>p<after.base[i]*0.2), JSON.stringify(reloaded));
+
+  const migrated = g.run(`(()=>{
+    const data=JSON.parse(JSON.stringify(buildSaveData()));
+    delete data.state.estateMarket;
+    data.state.estate={}; data.state.altPrices={land:120000000,apt:300000000};
+    applySaveData(data);
+    return {market:state.estateMarket, prices:ESTATES.map(e=>estatePrice(e.id))};
+  })()`);
+  check('환생 후 구버전 세이브도 낮은 시세로 이전', migrated.market==="rebirth" && migrated.prices.every((p,i)=>p<after.base[i]*0.2), JSON.stringify(migrated));
+}
+
 const failed = results.filter(r => !r.pass);
 console.log(`\n== ${results.length - failed.length}/${results.length} passed ==`);
 if (failed.length) process.exit(1);
