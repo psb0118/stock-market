@@ -1,7 +1,7 @@
 /* 머니 플레이그라운드 서비스 워커
    - 앱 셸(HTML)은 네트워크 우선 + HTTP 캐시까지 건너뛰어(cache:"no-store") 새 배포가 첫 로드에 바로 보입니다.
    - 오프라인이면 마지막으로 받아 둔 캐시로 대체합니다. */
-const CACHE = "mpg-v5";
+const CACHE = "mpg-v6";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 
 // 설치 시점에 이미 활동 중인 서비스워커가 있으면 "업데이트"입니다.

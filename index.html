@@ -4,6 +4,21 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <meta name="theme-color" content="#17202b" />
+<!-- GitHub Pages처럼 /stock-market/ 하위에 배포되어도 manifest·sw.js·아이콘이
+     올바른 위치에서 로드되도록 문서 기준 경로를 맞춥니다. 첫 경로가 앱의
+     최상위 화면이면 루트(/) 배포로 보고, 아니면 그 프로젝트 경로를 사용합니다.
+     PAGE_PATHS에 새 최상위 경로를 추가하면 아래 routes 목록도 함께 갱신하세요. -->
+<base id="appBase" href="/" />
+<script type="text/javascript">
+(function(){
+  var first=((typeof location!=="undefined"&&location.pathname)||"/").split("/")[1]||"";
+  if(first==="index.html") first="";
+  var routes=["dashboard","assets","portfolio","stocks","news","banking","fx","loan","tax","orders","short","realestate","company","economy","leaderboard","rebirth","guide","settings"];
+  var base=(first && routes.indexOf(first)<0)?"/"+first+"/":"/";
+  var el=document.getElementById("appBase");
+  if(el) el.setAttribute("href",base);
+})();
+</script>
 <!-- Firebase 웹 앱 설정(Google 로그인·클라우드 저장·리더보드). 비워 두면 기능이 꺼집니다. -->
 <meta name='firebase-config' content='{"apiKey":"AIzaSyCcHoJw8EIMmU3ikZdrnsZRhQB0lWeunok","authDomain":"stock-market-889c1.firebaseapp.com","projectId":"stock-market-889c1","storageBucket":"stock-market-889c1.firebasestorage.app","messagingSenderId":"25859849736","appId":"1:25859849736:web:8e85865b59bd9db3245bbd","measurementId":"G-HJLY6MB6LW"}' />
 <link rel="manifest" href="manifest.webmanifest" />
@@ -897,8 +912,8 @@ function parentPage(id){
   return item?item.id:"dashboard";
 }
 // 화면마다 고유한 주소를 부여해 링크를 구분할 수 있게 합니다.
-// 실제 주소 이동은 서버가 /index.html로 rewrite해야 동작하므로(Render: /* → /index.html),
-// 앱 안에서는 History API로 주소만 바꾸고 화면은 그대로 그립니다.
+// 실제 주소 이동은 서버가 /index.html로 rewrite해야 동작하므로(Render: /* → /index.html,
+// GitHub Pages: 404.html → index.html), 앱 안에서는 History API로 주소만 바꾸고 화면은 그대로 그립니다.
 const PAGE_PATHS=Object.freeze({
   dashboard:"/dashboard", portfolio:"/assets",
   domestic:"/stocks/domestic", foreign:"/stocks/foreign", mega:"/stocks/mega", special:"/stocks/special",
@@ -923,7 +938,32 @@ function normalizePagePath(path){
   return withSlash.length>1?withSlash.replace(/\/+$/,""):"/";
 }
 function pagePath(id){ return PAGE_PATHS[id]||("/"+String(id||"dashboard")); }
-function pageFromPath(path){ return PATH_PAGE[normalizePagePath(path)]||null; }
+// <base>가 GitHub Pages의 /stock-market/ 같은 하위 경로를 가리키면 라우팅도
+// 그 기준 경로를 붙여야 탭 링크가 프로젝트 밖(psb0118.github.io/dashboard)으로
+// 나가지 않습니다. Render·로컬처럼 루트 배포면 기존 /dashboard 주소를 유지합니다.
+function appBasePath(){
+  try{
+    const raw=(typeof document!=="undefined"&&document.baseURI)?String(document.baseURI):"";
+    if(!raw) return "/";
+    const m=/^[a-z][a-z0-9+.-]*:\/\/[^/]+(\/[^?#]*)?/i.exec(raw);
+    let p=(m&&m[1])||"/";
+    if(!p.endsWith("/")) p=p.slice(0,p.lastIndexOf("/")+1);
+    return p||"/";
+  }catch(e){ return "/"; }
+}
+function appUrlPath(routePath){
+  const base=appBasePath(), route=String(routePath||"/");
+  if(base==="/") return route;
+  return base+route.replace(/^\/+/,"");
+}
+function stripAppBase(path){
+  const p=String(path||"/"), base=appBasePath();
+  if(base==="/") return p;
+  if(p===base||p===base.replace(/\/$/,"")) return "/";
+  if(p.startsWith(base)) return "/"+p.slice(base.length);
+  return p;
+}
+function pageFromPath(path){ return PATH_PAGE[normalizePagePath(stripAppBase(path))]||null; }
 function browserLocation(){
   try{ if(typeof location!=="undefined" && location && typeof location.pathname==="string") return location; }catch(e){}
   try{ if(typeof window!=="undefined" && window.location) return window.location; }catch(e){}
@@ -934,10 +974,10 @@ function syncPageUrl(id){
   if(pageUrlLock) return;
   const loc=browserLocation();
   if(!loc || typeof history==="undefined" || typeof history.pushState!=="function") return;
-  const here=normalizePagePath(loc.pathname||"/"), target=pagePath(id);
+  const here=normalizePagePath(loc.pathname||"/"), target=normalizePagePath(appUrlPath(pagePath(id)));
   if(here===target) return;
   // 첫 화면(/)은 대시보드로 유지하고, 다른 화면에서 홈을 누를 때만 /dashboard로 이동합니다.
-  if(id==="dashboard" && here==="/") return;
+  if(id==="dashboard" && normalizePagePath(stripAppBase(here))==="/") return;
   try{ history.pushState({page:id},"",target+(loc.search||"")+(loc.hash||"")); }catch(e){}
 }
 function routeFromBrowserHistory(){
@@ -7655,7 +7695,7 @@ function init(){
   // 저장이 없는 새 게임은 오늘의 공유 시세 기준가에서 시작합니다.
   if(!loadedSave){ applySharedMarketToStocks(); state.seasonBaseIndex=marketIndex(); }
   // 주소로 들어온 화면(/assets, /realestate …)을 바로 엽니다.
-  { const pathPage=pageFromPath(currentBrowserPath()); if(pathPage && !(pathPage==="dashboard" && normalizePagePath(currentBrowserPath())==="/")){ pageUrlLock=true; try{ goPage(pathPage); } finally { pageUrlLock=false; } } }
+  { const pathPage=pageFromPath(currentBrowserPath()); if(pathPage && !(pathPage==="dashboard" && normalizePagePath(stripAppBase(currentBrowserPath()))==="/")){ pageUrlLock=true; try{ goPage(pathPage); } finally { pageUrlLock=false; } } }
   watchMobileTradeBarOffset();
   syncMobileTradeOffset();
   try{ if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>syncMobileTradeOffset()).catch(()=>{}); }catch(e){}

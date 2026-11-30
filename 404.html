@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="theme-color" content="#17202b" />
+<title>머니 플레이그라운드</title>
+<style>
+html,body{margin:0;background:#f5f3ee;color:#18212f;font-family:Arial,"Noto Sans KR",sans-serif}
+main{padding:24px}
+a{color:#0f766e}
+</style>
+</head>
+<body>
+<main>
+  <p>페이지를 불러오는 중…</p>
+  <noscript><p>JavaScript를 켜야 게임을 불러올 수 있습니다.</p></noscript>
+</main>
+<script>
+// GitHub Pages는 SPA rewrite를 지원하지 않아 /stock-market/dashboard 같은
+// 직접 주소가 이 404 페이지로 옵니다. 주소는 그대로 두고 index.html을 불러와
+// 앱의 라우터가 경로를 읽게 합니다. 첫 경로가 앱의 화면이면 루트 배포,
+// 아니면 GitHub 프로젝트 경로(/stock-market/)로 봅니다.
+(function(){
+  var first=((typeof location!=="undefined"&&location.pathname)||"/").split("/")[1]||"";
+  if(first==="index.html") first="";
+  var routes=["dashboard","assets","portfolio","stocks","news","banking","fx","loan","tax","orders","short","realestate","company","economy","leaderboard","rebirth","guide","settings"];
+  var root=(first && routes.indexOf(first)<0)?"/"+first+"/":"/";
+  fetch(root+"index.html",{cache:"no-store"}).then(function(r){
+    if(!r.ok) throw new Error(String(r.status));
+    return r.text();
+  }).then(function(html){
+    document.open();
+    document.write(html);
+    document.close();
+  }).catch(function(){
+    location.replace(root);
+  });
+})();
+</script>
+</body>
+</html>

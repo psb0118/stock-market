@@ -585,6 +585,8 @@ const RESET = total => `
   check('업데이트 때는 열린 탭의 제어를 빼앗지 않음', swSource.includes('isUpdate ? null : self.clients.claim()'));
   check('PWA 아이콘', fs.existsSync(path.join(root, 'icon.svg')));
   check('index.html PWA 연결', html.includes('rel="manifest"') && html.includes('serviceWorker'));
+  check('하위 경로 배포용 base 태그', html.includes('id="appBase"') && html.includes('function appBasePath'));
+  check('GitHub Pages 404 SPA fallback', fs.existsSync(path.join(root, '404.html')) && fs.readFileSync(path.join(root, '404.html'), 'utf8').includes('root+"index.html"'));
 }
 
 // ── 9. 리더보드 시즌 키 · 기기 클라우드 클라이언트 제거 확인 ──────
@@ -1122,6 +1124,20 @@ const RESET = total => `
   h.run('globalThis.history={urls:[],pushState(state,title,url){this.urls.push(url);}}; globalThis.location={pathname:"/assets",search:"",hash:""}; syncPageUrl("realestate"); syncPageUrl("dashboard"); 1');
   const urls = h.run('history.urls');
   check('화면 이동 시 탭별 주소로 변경', urls[0] === "/realestate" && urls[1] === "/dashboard", JSON.stringify(urls));
+
+  // GitHub Pages의 /stock-market/ 하위 배포에서도 라우팅이 프로젝트 경로를 유지해야 합니다.
+  const gh = createGame();
+  const ghRoutes = gh.run(`(()=>{
+    document.baseURI="https://psb0118.github.io/stock-market/";
+    return {base:appBasePath(),assets:appUrlPath("/assets"),foreign:pageFromPath("/stock-market/stocks/foreign"),root:pageFromPath("/stock-market/"),dash:pageFromPath("/stock-market/dashboard"),render:pageFromPath("/stocks/foreign")};
+  })()`);
+  check('GitHub Pages 하위 경로 라우팅', ghRoutes.base === "/stock-market/" && ghRoutes.assets === "/stock-market/assets" && ghRoutes.foreign === "foreign" && ghRoutes.root === "dashboard" && ghRoutes.dash === "dashboard" && ghRoutes.render === "foreign", JSON.stringify(ghRoutes));
+
+  const ghHistory = createGame();
+  ghHistory.run('document.baseURI="https://psb0118.github.io/stock-market/"; globalThis.history={urls:[],pushState(state,title,url){this.urls.push(url);}}; globalThis.location={pathname:"/stock-market/",search:"",hash:""}; syncPageUrl("portfolio"); 1');
+  ghHistory.run('globalThis.location.pathname="/stock-market/assets"; syncPageUrl("dashboard"); 1');
+  const ghUrls = ghHistory.run('history.urls');
+  check('GitHub Pages 탭 주소가 프로젝트 경로 유지', ghUrls[0] === "/stock-market/assets" && ghUrls[1] === "/stock-market/dashboard", JSON.stringify(ghUrls));
 }
 
 const failed = results.filter(r => !r.pass);
