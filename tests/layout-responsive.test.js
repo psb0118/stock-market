@@ -493,6 +493,50 @@ async function inspect(page, width) {
   check(`[${width}] 거래 바 안내 3줄에서도 토스트가 바를 가리지 않음`, toastLongInfo.mobileOn && toastLongInfo.mobileBar.height > 80 && toastLongInfo.count === 3 && !toastLongInfo.coversMobile && !toastLongInfo.coversBottom && !toastLongInfo.itemCoversMobile && !toastLongInfo.itemCoversBottom && toastLongInfo.wrap.top >= -1 && toastLongInfo.wrap.bottom <= toastLongInfo.viewportHeight + 1 && toastLongInfo.overflowing.length === 0, JSON.stringify({ wrap: toastLongInfo.wrap, mobile: toastLongInfo.mobileBar, count: toastLongInfo.count }));
   await page.evaluate("document.getElementById('toastWrap').innerHTML = ''; document.getElementById('mobileTradeInfo').style.display = ''; renderMobileTradeInfo();");
 
+  // 안내 3줄과 토스트 5개를 동시에 띄운 조합도 확인합니다.
+  await setup("show('domestic'); window.scrollTo(0, 0); renderMobileTradeBar(); document.getElementById('toastWrap').innerHTML = '';");
+  await page.evaluate(() => {
+    const info = document.getElementById('mobileTradeInfo');
+    if (info) {
+      info.style.display = 'block';
+      info.innerHTML = '<div>연금저축 · 매수 가능 123,456주 · 매도 가능 123,456주</div><div>예상 세금 123,456,789원 · 세후 987,654,321원</div><div>세금 안내 세 번째 줄도 바 높이에 포함합니다.</div>';
+    }
+    state.notify.toastMax = 5;
+    for (let i = 0; i < 5; i++) showToast('안내 3줄 토스트 ' + i, '거래 바 안내가 3줄이고 토스트가 5개여도 겹치지 않는지 확인합니다. '.repeat(2));
+  });
+  await page.waitForTimeout(250);
+  const toastLongInfo5 = await page.evaluate(`(() => {
+    ${PAGE_HELPERS}
+    const wrap = document.getElementById('toastWrap');
+    const mobileBar = document.getElementById('mobileTradeBar');
+    const bottomBar = document.getElementById('bottomBar');
+    const w = rect(wrap), m = rect(mobileBar), b = rect(bottomBar);
+    const items = [...wrap.querySelectorAll('.toast')].map(rect);
+    const visibleParts = items.map(r => {
+      const left = Math.max(r.left, w.left), right = Math.min(r.right, w.right);
+      const top = Math.max(r.top, w.top), bottom = Math.min(r.bottom, w.bottom);
+      return { left, right, top, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+    }).filter(r => r.width > 1 && r.height > 1);
+    const pairOverlap = [];
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      if (intersects(items[i], items[j])) pairOverlap.push(i + '-' + j);
+    }
+    return {
+      count: items.length, wrap: w, mobileBar: m, bottomBar: b,
+      mobileOn: mobileBar.classList.contains('on'),
+      coversMobile: intersects(w, m), coversBottom: intersects(w, b),
+      itemCoversMobile: visibleParts.some(r => intersects(r, m)),
+      itemCoversBottom: visibleParts.some(r => intersects(r, b)),
+      pairOverlap,
+      overflowing: overflowing(wrap, innerWidth), innerWidth, viewportHeight: innerHeight,
+      overflowY: getComputedStyle(wrap).overflowY
+    };
+  })()`);
+  check(`[${width}] 거래 바 안내 3줄 + 토스트 5개도 바와 겹치지 않음`, toastLongInfo5.mobileOn && toastLongInfo5.mobileBar.height > 80 && toastLongInfo5.count === 5 && !toastLongInfo5.coversMobile && !toastLongInfo5.coversBottom && !toastLongInfo5.itemCoversMobile && !toastLongInfo5.itemCoversBottom && toastLongInfo5.wrap.left >= -1 && toastLongInfo5.wrap.right <= toastLongInfo5.innerWidth + 1 && toastLongInfo5.wrap.top >= -1 && toastLongInfo5.wrap.bottom <= toastLongInfo5.viewportHeight + 1 && toastLongInfo5.pairOverlap.length === 0 && toastLongInfo5.overflowing.length === 0 && toastLongInfo5.overflowY === 'auto', JSON.stringify({ wrap: toastLongInfo5.wrap, mobile: toastLongInfo5.mobileBar, count: toastLongInfo5.count, pairOverlap: toastLongInfo5.pairOverlap, overflowY: toastLongInfo5.overflowY }));
+  await page.evaluate("document.getElementById('toastWrap').innerHTML = ''; state.notify.toastMax = 3; document.getElementById('mobileTradeInfo').style.display = ''; renderMobileTradeInfo();");
+
+  // 스크롤 위치로 겹침을 피하지 않고, 카드를 중앙에 둔 상태와 스티키 독이
+  // 하단에 붙은 상태를 그대로 검사합니다.
   await setup("show('domestic'); window.scrollTo(0, 0); renderMobileTradeBar();");
   const scrollChrome = await page.evaluate(`(() => {
     ${PAGE_HELPERS}
@@ -500,36 +544,33 @@ async function inspect(page, width) {
     const mobileBar = document.getElementById('mobileTradeBar');
     const bottomBar = document.getElementById('bottomBar');
     const m = rect(mobileBar), b = rect(bottomBar);
-    const issues = [];
-    let checked = 0;
-    let docksVisible = 0;
-    for (const card of cards) {
+    const dockStates = [];
+    const measureDock = (card, index, mode) => {
       const dock = card.querySelector('.trade-dock');
-      // 카드 하단을 뷰포트 중앙 아래로 올려 스티키 독을 실제 조작 위치에 둡니다.
-      // scrollIntoView는 sticky 요소를 뷰포트 끝에 붙여 버리므로 문서 좌표로 직접 이동합니다.
-      if (dock) {
-        const target = window.scrollY + card.getBoundingClientRect().bottom - innerHeight * 0.55;
-        window.scrollTo(0, Math.max(0, target));
-      } else {
-        card.scrollIntoView({ block: 'center' });
-      }
-      const d = dock ? rect(dock) : null;
-      const dockVisible = !!d && d.width > 0 && d.top < innerHeight && d.bottom > 0;
-      if (dockVisible) {
-        docksVisible++;
-        checked++;
-        if (d.top < -1 || d.bottom > innerHeight + 1) issues.push('독-뷰포트:' + Math.round(d.top) + '/' + Math.round(d.bottom));
-        if (intersects(d, m)) issues.push('독-모바일거래바:' + Math.round(d.bottom) + '>' + Math.round(m.top));
-        if (intersects(d, b)) issues.push('독-하단바:' + Math.round(d.bottom) + '>' + Math.round(b.top));
-      }
-      const controls = [...card.querySelectorAll('button,input')].filter(e => !dock || !dock.contains(e));
-      for (const el of controls) {
-        const r = rect(el);
-        if (!(r.width > 0 && r.height > 0 && r.top < innerHeight && r.bottom > 0)) continue;
-        if (dockVisible && intersects(r, d)) issues.push('스티키독-버튼:' + (el.innerText || el.ariaLabel || el.tagName));
-        if (intersects(r, m)) issues.push('모바일거래바-버튼:' + (el.innerText || el.ariaLabel || el.tagName));
-        if (intersects(r, b)) issues.push('하단바-버튼:' + (el.innerText || el.ariaLabel || el.tagName));
-      }
+      if (!dock) { dockStates.push({ index, mode, missing: true }); return; }
+      const d = rect(dock);
+      const visible = d.width > 0 && d.top < innerHeight && d.bottom > 0;
+      const controls = [...dock.querySelectorAll('input,button')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map(e => ({ label: (e.innerText || e.ariaLabel || e.tagName || '').trim(), ...rect(e) }));
+      dockStates.push({
+        index, mode, visible, dock: d,
+        stuck: Math.abs(d.bottom - (m.top - 8)) <= 2,
+        hitsMobile: intersects(d, m), hitsBottom: intersects(d, b),
+        outside: d.left < -1 || d.right > innerWidth + 1 || d.top < -1 || d.bottom > innerHeight + 1,
+        controlOutside: controls.filter(r => r.left < d.left - 1 || r.right > d.right + 1 || r.top < d.top - 1 || r.bottom > d.bottom + 1).map(r => r.label),
+        controlCovered: controls.filter(r => intersects(r, m) || intersects(r, b)).map(r => r.label)
+      });
+    };
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
+      // ① 카드를 화면 중앙에 둔 상태
+      const c0 = card.getBoundingClientRect();
+      window.scrollTo(0, Math.max(0, window.scrollY + c0.top + c0.height / 2 - innerHeight / 2));
+      measureDock(card, i, 'center');
+      // ② 카드 하단이 화면 아래로 80px 내려가 스티키 독이 하단에 붙은 상태
+      // (독이 카드 위쪽 끝에 걸리지 않도록 카드의 위쪽 여유도 남겨 둡니다.)
+      const c1 = card.getBoundingClientRect();
+      window.scrollTo(0, Math.max(0, window.scrollY + c1.bottom - innerHeight - 80));
+      measureDock(card, i, 'stuck');
     }
     const barControls = [...mobileBar.querySelectorAll('select,input,button')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map(rect);
     const barControlsOutside = barControls.filter(r => r.left < m.left - 1 || r.right > m.right + 1 || r.top < m.top - 1 || r.bottom > m.bottom + 1);
@@ -537,9 +578,31 @@ async function inspect(page, width) {
     for (let i = 0; i < barControls.length; i++) for (let j = i + 1; j < barControls.length; j++) {
       if (intersects(barControls[i], barControls[j])) barControlOverlap.push(i + '-' + j);
     }
-    return { cards: cards.length, checked, docksVisible, issues, mobileBar: m, bottomBar: b, barsOverlap: intersects(m, b), barControls, barControlsOutside, barControlOverlap };
+    return { cards: cards.length, dockStates, mobileBar: m, bottomBar: b, barsOverlap: intersects(m, b), barControls, barControlsOutside, barControlOverlap };
   })()`);
-  check(`[${width}] 스크롤한 카드의 매도 입력·버튼이 고정 바에 가리지 않음`, scrollChrome.checked > 0 && scrollChrome.docksVisible > 0 && scrollChrome.issues.length === 0, JSON.stringify({ checked: scrollChrome.checked, docksVisible: scrollChrome.docksVisible, issues: scrollChrome.issues }));
+  const centerStates = scrollChrome.dockStates.filter(s => s.mode === 'center');
+  const stuckStates = scrollChrome.dockStates.filter(s => s.mode === 'stuck');
+  const centerIssues = centerStates.flatMap(s => [
+    s.missing ? `#${s.index}:독없음` : null,
+    !s.visible ? `#${s.index}:안보임` : null,
+    s.hitsMobile ? `#${s.index}:모바일거래바` : null,
+    s.hitsBottom ? `#${s.index}:하단바` : null,
+    s.outside ? `#${s.index}:뷰포트` : null,
+    ...(s.controlOutside || []).map(x => `#${s.index}:밖:${x}`),
+    ...(s.controlCovered || []).map(x => `#${s.index}:가림:${x}`)
+  ].filter(Boolean));
+  check(`[${width}] 카드를 중앙에 둔 상태에서도 매도 독과 입력·버튼이 고정 바에 가리지 않음`, centerStates.length === scrollChrome.cards && centerIssues.length === 0, JSON.stringify({ issues: centerIssues, states: centerStates.map(s => ({ index: s.index, dock: s.dock, stuck: s.stuck })) }));
+  const stuckIssues = stuckStates.flatMap(s => [
+    s.missing ? `#${s.index}:독없음` : null,
+    !s.visible ? `#${s.index}:안보임` : null,
+    !s.stuck ? `#${s.index}:하단에붙지않음(${Math.round((s.dock && s.dock.bottom) || 0)}/${Math.round(scrollChrome.mobileBar.top - 8)})` : null,
+    s.hitsMobile ? `#${s.index}:모바일거래바` : null,
+    s.hitsBottom ? `#${s.index}:하단바` : null,
+    s.outside ? `#${s.index}:뷰포트` : null,
+    ...(s.controlOutside || []).map(x => `#${s.index}:밖:${x}`),
+    ...(s.controlCovered || []).map(x => `#${s.index}:가림:${x}`)
+  ].filter(Boolean));
+  check(`[${width}] 스티키 독이 하단에 붙은 상태에서도 입력·버튼이 고정 바에 가리지 않음`, stuckStates.length === scrollChrome.cards && stuckIssues.length === 0, JSON.stringify({ issues: stuckIssues, mobile: scrollChrome.mobileBar, bottom: scrollChrome.bottomBar }));
   check(`[${width}] 모바일 거래 바가 하단 바에 겹치지 않음`, !scrollChrome.barsOverlap, JSON.stringify({ mobile: scrollChrome.mobileBar, bottom: scrollChrome.bottomBar }));
   check(`[${width}] 모바일 거래 바의 입력·버튼이 바 안에서 겹치지 않음`, scrollChrome.barControls.length > 0 && scrollChrome.barControlsOutside.length === 0 && scrollChrome.barControlOverlap.length === 0, JSON.stringify({ controls: scrollChrome.barControls.length, outside: scrollChrome.barControlsOutside, overlap: scrollChrome.barControlOverlap }));
 

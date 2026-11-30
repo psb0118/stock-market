@@ -607,6 +607,8 @@ body.no-effects *{box-shadow:none!important}
   #mobileTradeBar select,#mobileTradeBar input{min-height:36px;height:36px;font-size:12px;padding:0 6px;background:#16202c;color:#e6edf6;border-color:#33465c;min-width:0;width:100%}
   #mobileTradeBar button{min-height:36px;height:36px;padding:0 4px;font-size:12px;border-radius:7px}
   body.has-mobile-trade main{padding-bottom:268px}
+  /* 매도 독이 하단 고정 바·모바일 거래 바 뒤로 숨지 않도록 바 위에 붙입니다. */
+  body.has-mobile-trade .trade.trade-dock{bottom:calc(var(--mobile-trade-offset,calc(184px + env(safe-area-inset-bottom))) - 4px)}
 }
 @media(max-width:360px){
   #mobileTradeBar.on{grid-template-columns:minmax(0,1fr) 42px 46px 46px;left:5px;right:5px;padding:4px}
