@@ -5953,7 +5953,7 @@ try{
 }catch(e){ FIREBASE_CONFIG=null; }
 let fbApp=null, fbAuth=null, fbDb=null, fbApi=null, fbUser=null, fbBusy=false, fbLoadPromise=null;
 // 접속 상태 하트비트와 관리자 강제 초기화 상태
-let fbPresenceTimer=null, fbPresenceUid=null, fbResetUnsub=null;
+let fbPresenceTimer=null, fbPresenceUid=null, fbResetUnsub=null, fbGrantUnsub=null;
 let fbAdminUsers=null, fbAdminLoading=false, fbAdminBusy=false, fbAdminMsg="";
 // 강제 초기화 중에는 옛 자동 저장이 끝날 때까지 기다렸다가 새 진행을 올립니다.
 let fbResetPending=null, fbCloudEpoch=0, fbCloudWrite=null;
@@ -6178,6 +6178,7 @@ function fbPresenceStop(markOffline){
   if(fbPresenceTimer){ clearInterval(fbPresenceTimer); fbPresenceTimer=null; }
   fbPresenceUid=null;
   if(fbResetUnsub){ try{ fbResetUnsub(); }catch(e){} fbResetUnsub=null; }
+  if(fbGrantUnsub){ try{ fbGrantUnsub(); }catch(e){} fbGrantUnsub=null; }
   if(markOffline && uid) fbPresenceOffline(uid);
 }
 function fbPresenceStart(){
@@ -6311,7 +6312,7 @@ function fbAdminPanelHtml(){
     const uid=String(u.uid||u.id||"");
     if(!uid) return "";
     const self=!!(fbUser&&fbUser.uid===uid), online=fbPresenceOnline(u,Date.now());
-    return `<div class="rank-row"><b>${escHtml(u.nickname||"익명")}${self?' <span class="pill">나</span>':""} <span class="pill">${online?"접속 중":"오프라인"}</span></b><span>${escHtml(u.email||uid)}<br><span class="muted-sm">${u.lastSeen?`${escHtml(fbAgoText(fbMillis(u.lastSeen)))} 접속`:"접속 기록 없음"}</span></span><button class="ghost small" onclick="adminResetPrompt('${escAttr(uid)}')">초기화</button></div>`;
+    return `<div class="rank-row"><b>${escHtml(u.nickname||"익명")}${self?' <span class="pill">나</span>':""} <span class="pill">${online?"접속 중":"오프라인"}</span></b><span>${escHtml(u.email||uid)}<br><span class="muted-sm">${u.lastSeen?`${escHtml(fbAgoText(fbMillis(u.lastSeen)))} 접속`:"접속 기록 없음"}</span></span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="ghost small" onclick="adminMoneyPrompt('${escAttr(uid)}')">돈 지정</button><button class="ghost small" onclick="adminResetPrompt('${escAttr(uid)}')">초기화</button></span></div>`;
   }).join(""):"";
   return `<div style="margin-top:18px;padding-top:14px;border-top:1px solid rgba(0,0,0,.12)">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -6325,6 +6326,12 @@ function fbAdminPanelHtml(){
       <label>UID 직접 입력<input id="admin-reset-uid" placeholder="초기화할 사용자 UID" autocomplete="off"></label>
       <button class="ghost small" onclick="adminResetByUid()">대상 찾기</button>
     </div>
+    <div class="inline-form" style="margin-top:10px">
+      <label>돈을 지정할 UID<input id="admin-grant-uid" placeholder="사용자 UID" autocomplete="off"></label>
+      <label>금액(원)<input id="admin-grant-amount" placeholder="예: 1억 또는 10000000" inputmode="numeric" autocomplete="off"></label>
+      <button class="ghost small" onclick="adminMoneyByUid()">돈 지정</button>
+    </div>
+    <p class="muted-sm" style="margin-top:6px">돈 지정은 대상의 <b>현금만</b> 바꿉니다. 주식·부동산 등 다른 자산과 모두에게 같은 하루 시세는 그대로입니다.</p>
     <p class="muted-sm" style="margin-top:6px">목록에 없는 사용자는 UID를 직접 입력해 초기화할 수 있습니다. 이메일만으로는 대상을 찾을 수 없습니다.</p>
     <p class="muted-sm" style="margin-top:8px">초기화는 서버 저장·점수와 해당 기기의 현재 진행을 지웁니다. 전체 초기화는 환생·영구 업그레이드도 지웁니다.</p>
   </div>`;
@@ -6416,6 +6423,160 @@ async function adminResetTarget(uid, mode){
   }catch(e){
     const code=firebaseErrorCode(e);
     fbAdminMsg=code.indexOf("permission-denied")>=0 ? "초기화 권한이 없습니다. firestore.rules를 게시했는지 확인하세요." : `초기화하지 못했습니다 (${code})`;
+  }finally{
+    fbAdminBusy=false;
+    try{ firebasePanelRefresh(""); }catch(e){}
+  }
+}
+// ── 관리자 돈 지정 ──────────────────────────────────────────
+// 강제 초기화와 같은 방식으로 신호 문서(admin_grants/{uid})만 남깁니다. 관리자는
+// 다른 사람의 저장 내용을 읽거나 덮어쓰지 않고, 대상 기기가 로그인·실시간 신호를
+// 받아 자기 진행의 현금만 바꾼 뒤 클라우드에 다시 올립니다.
+const ADMIN_GRANT_MAX=1e15;
+function fbGrantSeenKey(uid){ return "money_playground_admin_grant_"+uid; }
+function fbGrantId(data){ return String((data&&data.requestId)||""); }
+function fbGrantAlreadySeen(uid, data){
+  const id=fbGrantId(data);
+  if(!id) return true;
+  try{ return localStorage.getItem(fbGrantSeenKey(uid))===id; }catch(e){ return false; }
+}
+function fbGrantMarkSeen(uid, data){
+  try{ localStorage.setItem(fbGrantSeenKey(uid), fbGrantId(data)); }catch(e){}
+}
+// "1억", "500만", "12,345,000" 같은 입력을 원 단위 정수로 바꿉니다.
+function adminMoneyAmount(raw){
+  const t=String(raw==null?"":raw).replace(/[\s,_원]/g,"");
+  const m=/^(\d+(?:\.\d+)?)(억|만|천)?$/.exec(t);
+  if(!m) return null;
+  const mult={"억":1e8,"만":1e4,"천":1e3}[m[2]]||1;
+  const v=Math.floor(+m[1]*mult);
+  if(!Number.isFinite(v) || v<0 || v>ADMIN_GRANT_MAX) return null;
+  return v;
+}
+function fbGrantAmount(data){
+  const v=Math.floor(+((data&&data.amount)||0));
+  if(!Number.isFinite(v) || v<0) return 0;
+  return Math.min(ADMIN_GRANT_MAX,v);
+}
+async function fbApplyMoneyGrant(data){
+  if(!fbUser) return false;
+  const uid=fbUser.uid;
+  const amount=fbGrantAmount(data), add=(data&&data.mode)==="add";
+  const by=String((data&&data.by)||"관리자");
+  fbGrantMarkSeen(uid, data);
+  state.cash=add?Math.min(1e18,(+state.cash||0)+amount):amount;
+  saveGame();
+  try{ update(); }catch(e){}
+  try{ settingsPage(); }catch(e){}
+  openModal("관리자 돈 지정",`<p>관리자 <b>${escHtml(by)}</b>가 이 계정의 현금을 ${add?`${won(amount)} 추가해 `:""}${won(state.cash)}으로 바꿨습니다.</p>
+    <p class="muted-sm" style="margin-top:6px">주식·부동산 등 다른 자산과 모두에게 같은 하루 시세는 그대로입니다.</p>
+    <p class="muted-sm" style="margin-top:4px">바뀐 현금은 클라우드 저장에도 곧 반영됩니다.</p>
+    <div class="button-row" style="margin-top:10px"><button class="ghost" onclick="closeModal()">확인</button></div>`);
+  notify("system","관리자 돈 지정",`현금이 ${won(state.cash)}로 바뀌었습니다.`);
+  await fbPushMoneyGrant();
+  return true;
+}
+// 돈 지정은 초기화와 달리 저장을 지우지 않으므로, 바뀐 현금을 곧바로 올립니다.
+async function fbPushMoneyGrant(){
+  if(!fbUser) return false;
+  try{
+    const api=await firebaseLoad();
+    const {data,score}=firebaseSavePayload();
+    await api.db.setDoc(api.db.doc(fbDb,"saves",fbUser.uid),{save:data,score,nickname:fbUser.displayName||"",revision:saveRevision(),savedAt:Date.now(),device:fbDevice(),updatedAt:api.db.serverTimestamp()});
+    await api.db.setDoc(api.db.doc(fbDb,"scores",`${seasonKey()}_${fbUser.uid}`),{season:seasonKey(),uid:fbUser.uid,nickname:fbUser.displayName||"익명",score,updatedAt:api.db.serverTimestamp()});
+    fbSyncRev=saveRevision(); fbConflict=null; fbAutoPaused=false;
+    fbLastSync=Date.now(); fbLastScorePush=Date.now(); fbLastError=null;
+    return true;
+  }catch(e){
+    firebaseNoteError(e,"돈 지정 저장");
+    return false;
+  }
+}
+function fbWatchMoneyGrants(){
+  if(!fbUser) return;
+  if(fbGrantUnsub){ try{ fbGrantUnsub(); }catch(e){} fbGrantUnsub=null; }
+  const uid=fbUser.uid;
+  firebaseLoad().then(api=>{
+    if(!fbUser || fbUser.uid!==uid || fbGrantUnsub) return;
+    fbGrantUnsub=api.db.onSnapshot(api.db.doc(fbDb,"admin_grants",uid),snap=>{
+      if(!fbUser || fbUser.uid!==uid || !snap.exists()) return;
+      const data=snap.data()||{};
+      if(fbGrantAlreadySeen(uid,data)) return;
+      fbApplyMoneyGrant(data);
+    },()=>{});
+  }).catch(()=>{});
+}
+async function fbCheckMoneyGrant(api){
+  if(!fbUser) return false;
+  try{
+    const uid=fbUser.uid;
+    const snap=await api.db.getDoc(api.db.doc(fbDb,"admin_grants",uid));
+    if(!fbUser || fbUser.uid!==uid || !snap.exists()) return false;
+    const data=snap.data()||{};
+    if(fbGrantAlreadySeen(uid,data)) return false;
+    return await fbApplyMoneyGrant(data);
+  }catch(e){ return false; }
+}
+function adminMoneyPrompt(uid, preset){
+  if(!isAdminUser()) return;
+  const target=adminUid(uid);
+  if(!target) return alert("UID 형식이 올바르지 않습니다. 영문·숫자·-·_ 1~128자만 사용할 수 있습니다.");
+  const u=(fbAdminUsers||[]).find(x=>String(x.uid||x.id||"")===target);
+  const name=escHtml((u&&(u.nickname||u.email))||target);
+  const ident=u&&u.email?`<span class="muted-sm">${escHtml(u.email)}</span>`:"";
+  const value=preset==null?"":escAttr(String(preset));
+  openModal("관리자 돈 지정",`<p><b>${name}</b> ${ident} 계정의 현금을 바꿉니다.</p>
+    ${u?"":`<p class="muted-sm" style="margin-top:6px;color:#7a271a">목록에서 확인되지 않은 UID입니다. 대상이 맞는지 다시 확인하세요.</p>`}
+    <div class="inline-form" style="margin-top:10px"><label>금액(원)<input id="admin-money-input" value="${value}" placeholder="예: 1억 또는 10000000" inputmode="numeric" autocomplete="off"></label></div>
+    <p class="muted-sm" style="margin-top:6px">현금으로 지정: 입력한 금액으로 바꿉니다. 현금에 추가: 지금 현금에 더합니다. 주식·부동산 등 다른 자산은 바뀌지 않습니다.</p>
+    <p class="muted-sm" style="margin-top:4px">대상이 접속 중이면 즉시 적용되고, 오프라인이면 다음 로그인 때 적용됩니다.</p>
+    <div class="button-row" style="margin-top:10px">
+      <button class="buy" onclick="adminGrantTarget('${escAttr(target)}','set')">현금으로 지정</button>
+      <button class="ghost" onclick="adminGrantTarget('${escAttr(target)}','add')">현금에 추가</button>
+      <button class="ghost" onclick="closeModal()">취소</button>
+    </div>`);
+}
+function adminMoneyByUid(){
+  if(!isAdminUser()) return alert("관리자 계정으로 로그인해야 합니다.");
+  const uidEl=document.getElementById("admin-grant-uid");
+  const raw=String((uidEl&&uidEl.value)||"").trim();
+  if(!raw) return alert("돈을 지정할 사용자의 UID를 입력해 주세요.");
+  const lower=raw.toLowerCase();
+  const hit=(fbAdminUsers||[]).find(u=>String(u.uid||u.id||"")===raw || String(u.email||"").toLowerCase()===lower);
+  const target=hit?String(hit.uid||hit.id||""):raw;
+  if(!hit && raw.includes("@")) return alert("목록에서 이메일을 찾지 못했습니다. UID를 직접 입력해 주세요.");
+  if(!adminUid(target)) return alert("UID 형식이 올바르지 않습니다. 영문·숫자·-·_ 1~128자만 사용할 수 있습니다.");
+  const amountEl=document.getElementById("admin-grant-amount");
+  const amount=adminMoneyAmount((amountEl&&amountEl.value)||"");
+  if(amount==null) return alert("금액을 원 단위로 입력해 주세요. 예: 10000000, 1억, 500만");
+  adminMoneyPrompt(target, String(amount));
+}
+async function adminGrantTarget(uid, mode){
+  if(!isAdminUser()) return alert("관리자 계정으로 로그인해야 합니다.");
+  const target=adminUid(uid);
+  if(!target) return alert("UID 형식이 올바르지 않습니다. 영문·숫자·-·_ 1~128자만 사용할 수 있습니다.");
+  const input=document.getElementById("admin-money-input");
+  const amount=adminMoneyAmount(input&&input.value);
+  if(amount==null) return alert("금액을 원 단위로 입력해 주세요. 예: 10000000, 1억, 500만");
+  if(fbAdminBusy) return;
+  const u=(fbAdminUsers||[]).find(x=>String(x.uid||x.id||"")===target);
+  const name=(u&&(u.nickname||u.email))||target;
+  const add=mode==="add";
+  if(!confirm(`${name} 계정의 현금을 ${add?"+"+won(amount):won(amount)+"로"} 바꿀까요?\n\n주식·부동산 등 다른 자산과 모두에게 같은 하루 시세는 바뀌지 않습니다.`)) return;
+  closeModal();
+  fbAdminBusy=true;
+  try{
+    const api=await firebaseLoad();
+    const requestId=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+    await api.db.setDoc(api.db.doc(fbDb,"admin_grants",target),{requestId,amount,mode:add?"add":"set",by:fbUser.email||"",at:api.db.serverTimestamp(),requestedAt:Date.now()},{merge:true});
+    notify("system","돈 지정 요청",`${name} 계정의 현금을 ${won(amount)} ${add?"추가":"지정"}했습니다.`);
+    // 내 계정이면 실시간 신호를 기다리지 않고 바로 적용합니다.
+    if(fbUser&&fbUser.uid===target) await fbApplyMoneyGrant({requestId,amount,mode:add?"add":"set",by:fbUser.email||""});
+    await fbAdminRefresh();
+    fbAdminMsg=`${name} 계정에 ${won(amount)} ${add?"추가":"지정"} 신호를 보냈습니다.`;
+  }catch(e){
+    const code=firebaseErrorCode(e);
+    fbAdminMsg=code.indexOf("permission-denied")>=0 ? "돈 지정 권한이 없습니다. firestore.rules를 게시했는지 확인하세요." : `돈을 지정하지 못했습니다 (${code})`;
   }finally{
     fbAdminBusy=false;
     try{ firebasePanelRefresh(""); }catch(e){}
@@ -6601,6 +6762,8 @@ async function firebaseAfterSignIn(){
     const api=await firebaseLoad();
     // 관리자가 초기화한 계정이면 옛 저장을 올리기 전에 로컬 진행을 먼저 비웁니다.
     if(await fbCheckForcedReset(api)) return;
+    // 관리자가 보낸 돈 지정 신호가 남아 있으면 옛 저장을 올리기 전에 먼저 적용합니다.
+    await fbCheckMoneyGrant(api);
     const {remote, conflict}=await fbPreflight(api);
     const remoteScore=remote?Math.round(+remote.score||0):0;
     const local=Math.round(totalAssetsKRW());
@@ -6621,6 +6784,7 @@ async function firebaseAfterSignIn(){
   }finally{
     // 초기화 확인이 끝난 뒤에 실시간 신호를 연결해 옛 저장을 다시 올리는 경쟁을 막습니다.
     fbWatchForcedReset();
+    fbWatchMoneyGrants();
     if(isAdminUser()) fbAdminRefresh();
     if(activePage()==="settings"){ try{ firebasePanelRefresh(""); }catch(_){} }
   }

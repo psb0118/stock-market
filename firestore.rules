@@ -45,6 +45,13 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // 관리자가 남기는 돈 지정 신호: 대상 본인과 관리자만 읽을 수 있습니다.
+    // 관리자는 여기에 금액만 남기고, 대상 기기가 자기 저장의 현금을 바꿉니다.
+    match /admin_grants/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create, update, delete: if isAdmin();
+    }
+
     // 리더보드는 공개 읽기, 쓰기는 본인 문서만 허용합니다.
     // 점수는 클라이언트가 계산하므로 규칙은 형식과 상한만 검사합니다.
     match /scores/{docId} {

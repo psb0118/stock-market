@@ -284,9 +284,116 @@ function fakeDb(calls) {
   const fresh = await staleG.run('fbResetIsStale(__resetApi,"u1",{at:Date.now()})');
   check('초기화 뒤 저장된 진행이 있으면 옛 신호 무시', stale === true && fresh === false);
 
+  // ── 관리자 돈 지정 ────────────────────────────────────────
+  {
+    const g = createGame();
+    const parsed = g.run(`({
+      plain:adminMoneyAmount('10000000'),
+      comma:adminMoneyAmount('12,345,000'),
+      eok:adminMoneyAmount('1억'),
+      man:adminMoneyAmount('500만'),
+      won:adminMoneyAmount('3,000원'),
+      neg:adminMoneyAmount('-5000'),
+      text:adminMoneyAmount('abc'),
+      huge:adminMoneyAmount('9999999999999999')
+    })`);
+    check('금액 입력을 원 단위로 해석', parsed.plain === 10000000 && parsed.comma === 12345000 && parsed.eok === 100000000 && parsed.man === 5000000 && parsed.won === 3000, JSON.stringify(parsed));
+    check('잘못된 금액은 거부', parsed.neg === null && parsed.text === null && parsed.huge === null);
+  }
+
+  {
+    const g = createGame();
+    const panel = g.run(`(()=>{
+      fbUser={uid:'admin',email:'soundpsb1@gmail.com',displayName:'관리자'};
+      fbAdminUsers=[{uid:'u1',nickname:'대상',email:'u@x.com',online:true,lastSeen:Date.now()}];
+      const admin=fbAdminPanelHtml();
+      fbUser={uid:'user',email:'user@x.com'};
+      const normal=fbAdminPanelHtml();
+      return {admin,normal};
+    })()`);
+    check('관리자 패널에서 사용자별 돈 지정 버튼 제공', panel.admin.includes("adminMoneyPrompt('u1')") && panel.admin.includes('돈 지정'));
+    check('UID·금액 직접 입력 폼 제공', panel.admin.includes('admin-grant-uid') && panel.admin.includes('admin-grant-amount') && panel.admin.includes('adminMoneyByUid()'));
+    check('비관리자에게 돈 지정 UI를 그리지 않음', panel.normal === '', panel.normal.slice(0, 40));
+  }
+
+  {
+    const g = createGame();
+    const modal = g.run(`(()=>{
+      fbUser={uid:'admin',email:'soundpsb1@gmail.com'};
+      fbAdminUsers=[{uid:'u1',nickname:'대상',email:'u@x.com',online:true,lastSeen:Date.now()}];
+      adminMoneyPrompt('u1');
+      return document.getElementById('modalRoot').innerHTML;
+    })()`);
+    check('돈 지정 모달에 대상·금액 입력', modal.includes('대상') && modal.includes('u@x.com') && modal.includes('admin-money-input'));
+    check('지정/추가 선택 제공', modal.includes("adminGrantTarget('u1','set')") && modal.includes("adminGrantTarget('u1','add')"));
+  }
+
+  {
+    const g = createGame();
+    const pricesBefore = g.run('stocks.map(s=>s.price).join(",")');
+    const applied = await g.run(`(async()=>{
+      fbUser={uid:'u9',email:'u9@x.com'};
+      state.cash=1000;
+      await fbApplyMoneyGrant({requestId:'g1',amount:5000000,mode:'set',by:'admin@x.com'});
+      const afterSet=state.cash, modal=document.getElementById('modalRoot').innerHTML, seen=fbGrantAlreadySeen('u9',{requestId:'g1'});
+      await fbApplyMoneyGrant({requestId:'g2',amount:250000,mode:'add',by:'admin@x.com'});
+      return {afterSet,modal,seen,afterAdd:state.cash,saved:JSON.parse(localStorage.getItem(SAVE_KEY)).state.cash};
+    })()`);
+    check('돈 지정은 현금을 입력한 금액으로 바꿈', applied.afterSet === 5000000, applied.afterSet);
+    check('현금에 추가는 기존 현금에 더함', applied.afterAdd === 5250000, applied.afterAdd);
+    check('적용한 신호는 다시 적용하지 않도록 기록', applied.seen === true);
+    check('바뀐 현금이 저장 파일에도 기록됨', applied.saved === 5250000, applied.saved);
+    check('돈 지정은 주식 가격을 바꾸지 않음', g.run('stocks.map(s=>s.price).join(",")') === pricesBefore);
+    check('대상 기기에 돈 지정 안내 표시', applied.modal.includes('관리자 돈 지정') && applied.modal.includes('5,000,000'));
+  }
+
+  {
+    const g = createGame();
+    const calls = [];
+    g.ctx.__fakeDb = fakeDb(calls);
+    const result = await g.run(`(async()=>{
+      FIREBASE_CONFIG={apiKey:'k',projectId:'p',appId:'a'};
+      fbDb={}; fbApi={db:__fakeDb};
+      fbUser={uid:'admin',email:'soundpsb1@gmail.com',displayName:'관리자'};
+      fbAdminUsers=[{uid:'u1',nickname:'대상',email:'u@x.com',online:false,lastSeen:Date.now()}];
+      adminMoneyPrompt('u1');
+      document.getElementById('admin-money-input').value='1억';
+      await adminGrantTarget('u1','set');
+      return {msg:fbAdminMsg,busy:fbAdminBusy};
+    })()`);
+    const marker = calls.find(c => c.op === 'setDoc' && c.ref.path === 'admin_grants/u1');
+    check('돈 지정 신호를 admin_grants에 저장', !!marker && marker.data.amount === 100000000 && marker.data.mode === 'set' && !!marker.data.requestId && marker.opts.merge === true, JSON.stringify(marker && marker.data));
+    check('돈 지정 후 안내 메시지 표시', result.msg.includes('100,000,000') && result.msg.includes('신호를 보냈습니다'), result.msg);
+    check('돈 지정은 관리자 저장·점수를 건드리지 않음', !calls.some(c => c.op === 'deleteDoc') && !calls.some(c => c.ref && c.ref.path === 'saves/u1'));
+  }
+
+  {
+    const g = createGame();
+    const calls = [];
+    const grantDb = fakeDb(calls);
+    grantDb.getDoc = async ref => {
+      calls.push({ op: 'getDoc', ref });
+      return { exists: () => true, data: () => ({ requestId: 'g-login', amount: 4000000, mode: 'set', by: 'admin@x.com' }) };
+    };
+    g.ctx.__fakeDb = grantDb;
+    const applied = await g.run(`(async()=>{
+      FIREBASE_CONFIG={apiKey:'k',projectId:'p',appId:'a'};
+      fbDb={}; fbApi={db:__fakeDb};
+      fbUser={uid:'u1',email:'u@x.com',displayName:'대상'};
+      state.cash=1000;
+      const api=await firebaseLoad();
+      const first=await fbCheckMoneyGrant(api);
+      const second=await fbCheckMoneyGrant(api);
+      return {first,second,cash:state.cash,seen:fbGrantAlreadySeen('u1',{requestId:'g-login'})};
+    })()`);
+    check('로그인할 때 남아 있던 돈 지정 신호를 적용', applied.cash === 4000000, applied.cash);
+    check('이미 적용한 신호는 다시 적용하지 않음', applied.first === true && applied.second === false, JSON.stringify(applied));
+    check('다른 사람의 저장을 지우거나 읽지 않고 신호만 처리', !calls.some(c => c.op === 'deleteDoc'));
+  }
+
   // ── 보안 규칙 ────────────────────────────────────────────
   check('규칙에 관리자 판별 존재', rules.includes('function isAdmin()') && rules.includes('email_verified'));
-  check('규칙에 접속 상태·초기화 신호 경로 존재', rules.includes('match /presence/{uid}') && rules.includes('match /admin_resets/{uid}'));
+  check('규칙에 접속 상태·초기화·돈 지정 신호 경로 존재', rules.includes('match /presence/{uid}') && rules.includes('match /admin_resets/{uid}') && rules.includes('match /admin_grants/{uid}'));
   check('규칙에서 저장·점수 삭제는 관리자만 허용', /match \/saves\/\{uid\}[\s\S]*?allow delete: if isAdmin\(\);/.test(rules) && /match \/scores\/\{docId\}[\s\S]*?allow delete: if isAdmin\(\);/.test(rules));
 
   console.log(`\n== ${pass}/${pass + fail} passed ==`);
