@@ -196,7 +196,7 @@ input{min-width:0;border:1px solid #cbd5e1;border-radius:7px;padding:0 9px;min-h
   .bb-nav{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin-top:6px}
   .bb-nav button{background:transparent;color:#cbd5e1;font-size:12px;min-height:34px;white-space:nowrap;padding:0 4px}
   .bb-nav button.on{background:#f7c948;color:#17202b;font-weight:800}
-  .toast-wrap{left:12px;right:12px;bottom:150px;max-width:none}
+  .toast-wrap{left:12px;right:12px;bottom:150px;max-width:none;max-height:calc(100vh - 166px);overflow-x:hidden;overflow-y:auto}
   .breaking{left:12px;right:12px;top:8px;transform:none;width:auto;max-width:none}
 }
 @media(max-width:400px){
@@ -524,7 +524,8 @@ body.no-effects *{box-shadow:none!important}
   .modal-box{max-height:92vh}
   .modal-box .notify-grid{grid-template-columns:1fr 1fr;gap:6px}
   .modal-box .notify-toggle{font-size:11px;padding:7px 8px;min-height:38px}
-  .toast-wrap{left:12px;right:12px;bottom:150px;max-width:none}
+  .toast-wrap{left:12px;right:12px;bottom:150px;max-width:none;max-height:calc(100vh - 166px);overflow-x:hidden;overflow-y:auto}
+  body.has-mobile-trade .toast-wrap{bottom:calc(184px + env(safe-area-inset-bottom));max-height:calc(100vh - 200px)}
   .breaking{left:12px;right:12px;top:8px;transform:none;width:auto;max-width:none}
 }
 @media(max-width:360px){
@@ -602,14 +603,17 @@ body.no-effects *{box-shadow:none!important}
 .challenge-meta{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:11px;color:#667085}
 #mobileTradeBar{display:none}
 @media(max-width:850px){
-  #mobileTradeBar.on{display:grid;grid-template-columns:minmax(0,1fr) 48px 50px 50px;gap:4px;position:fixed;left:8px;right:8px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:49;background:#0c1523;border:1px solid #2b3a4d;border-radius:10px;padding:6px;box-shadow:0 8px 24px #0004}
+  #mobileTradeBar.on{display:grid;grid-template-columns:minmax(0,1fr) 48px 50px 50px;gap:4px;position:fixed;left:8px;right:8px;bottom:calc(88px + env(safe-area-inset-bottom));z-index:49;background:#0c1523;border:1px solid #2b3a4d;border-radius:10px;padding:6px;box-shadow:0 8px 24px #0004}
   #mobileTradeBar select,#mobileTradeBar input{min-height:36px;height:36px;font-size:12px;padding:0 6px;background:#16202c;color:#e6edf6;border-color:#33465c;min-width:0;width:100%}
   #mobileTradeBar button{min-height:36px;height:36px;padding:0 4px;font-size:12px;border-radius:7px}
   body.has-mobile-trade main{padding-bottom:268px}
 }
 @media(max-width:360px){
-  #mobileTradeBar.on{grid-template-columns:minmax(0,1fr) 42px 46px 46px;left:5px;right:5px;padding:5px}
+  #mobileTradeBar.on{grid-template-columns:minmax(0,1fr) 42px 46px 46px;left:5px;right:5px;padding:4px}
   #mobileTradeBar button{font-size:11px}
+  #mobileTradeBar.on #mobileTradeInfo{display:none}
+  /* 320px에서는 고정 거래 바와 중복되는 스티키 독을 숨겨 입력·버튼이 가려지지 않게 합니다. */
+  body.has-mobile-trade .trade.trade-dock{display:none}
 }
 body.dark .intel-row,body.dark .lot-row,body.dark .risk-card,body.dark .challenge-card,body.dark .tax-account-card{border-color:#2a3a4d;background:#0f1a26}
 body.dark .tax-account-card.on{border-color:#2dd4bf;background:#0d2b26}
@@ -628,7 +632,9 @@ body.dark .flow-line b{color:#dbe4ef}
 .tutorial-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .tutorial-dots{display:flex;gap:5px;margin-top:10px}.tutorial-dots span{width:7px;height:7px;border-radius:50%;background:#d0d5dd}.tutorial-dots span.on{background:#12b76a;width:20px;border-radius:9px}
 .tutorial-target{outline:3px solid #12b76a;outline-offset:4px;border-radius:10px;box-shadow:0 0 0 5px rgba(18,183,106,.18)}
-@media(max-width:600px){.tutorial-card{bottom:10px;padding:14px}.tutorial-card h3{font-size:15px}}
+@media(max-width:850px){.tutorial-card{bottom:calc(96px + env(safe-area-inset-bottom))}}
+@media(max-width:850px){body.has-mobile-trade .tutorial-card{bottom:calc(184px + env(safe-area-inset-bottom))}}
+@media(max-width:600px){.tutorial-card{padding:14px}.tutorial-card h3{font-size:15px}}
 .tax-ledger-wrap{overflow-x:auto;border:1px solid #eaecf0;border-radius:12px}
 .tax-ledger-wrap .ledger-table{width:100%;border-collapse:collapse}
 .ledger-table th,.ledger-table td{padding:7px 8px;border-bottom:1px solid #eaecf0;text-align:left;white-space:nowrap}

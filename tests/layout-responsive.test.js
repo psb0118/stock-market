@@ -323,6 +323,171 @@ async function inspect(page, width) {
   }
   check(`[${width}] 나머지 주요 메뉴도 넘침·겹침·가림이 없음`, otherIssues.length === 0, otherIssues.join(' / '));
 
+  // 5) 온보딩·모달·토스트와 스크롤 중 고정 바·스티키 매도 바.
+  await setup("show('dashboard'); window.scrollTo(0, 0);");
+  await page.evaluate("startTutorial(true);");
+  await page.waitForTimeout(500);
+  const tutorialOverlay = async () => page.evaluate(`(() => {
+    ${PAGE_HELPERS}
+    const card = document.querySelector('.tutorial-card');
+    const bottomBar = document.getElementById('bottomBar');
+    const mobileBar = document.getElementById('mobileTradeBar');
+    const c = card ? rect(card) : null;
+    const b = rect(bottomBar);
+    const mobileOn = !!mobileBar && mobileBar.classList.contains('on') && rect(mobileBar).width > 0;
+    const m = mobileOn ? rect(mobileBar) : null;
+    const buttons = card ? [...card.querySelectorAll('button,input')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map(rect) : [];
+    const buttonOverlap = [];
+    for (let i = 0; i < buttons.length; i++) for (let j = i + 1; j < buttons.length; j++) {
+      if (intersects(buttons[i], buttons[j])) buttonOverlap.push(i + '-' + j);
+    }
+    return {
+      exists: !!card, card: c, bottomBar: b, mobileBar: m, mobileOn,
+      buttonOverlap,
+      overflowing: card ? overflowing(card, innerWidth) : [],
+      scrollWidth: document.documentElement.scrollWidth, innerWidth,
+      viewportHeight: innerHeight
+    };
+  })()`);
+
+  const tutorialFirst = await tutorialOverlay();
+  check(`[${width}] 온보딩 카드가 뷰포트 안에 표시됨`, tutorialFirst.exists && tutorialFirst.card.left >= -1 && tutorialFirst.card.right <= tutorialFirst.innerWidth + 1 && tutorialFirst.card.top >= -1 && tutorialFirst.card.bottom <= tutorialFirst.viewportHeight + 1, JSON.stringify(tutorialFirst.card));
+  check(`[${width}] 온보딩 카드가 하단 바를 가리지 않음`, tutorialFirst.exists && tutorialFirst.card.bottom <= tutorialFirst.bottomBar.top + 1, `${Math.round(tutorialFirst.card && tutorialFirst.card.bottom)} <= ${Math.round(tutorialFirst.bottomBar.top)}`);
+  check(`[${width}] 온보딩 카드 내부 버튼이 겹치지 않고 가로로 넘치지 않음`, tutorialFirst.exists && tutorialFirst.buttonOverlap.length === 0 && tutorialFirst.overflowing.length === 0 && tutorialFirst.scrollWidth <= tutorialFirst.innerWidth + 1, JSON.stringify({ overlap: tutorialFirst.buttonOverlap, overflow: tutorialFirst.overflowing }));
+
+  await page.evaluate("tutorialNext();");
+  await page.waitForTimeout(500);
+  const tutorialDomestic = await tutorialOverlay();
+  check(`[${width}] 주식 화면 온보딩이 모바일 거래 바를 가리지 않음`, tutorialDomestic.exists && tutorialDomestic.mobileOn && tutorialDomestic.card.bottom <= tutorialDomestic.mobileBar.top + 1 && tutorialDomestic.card.bottom <= tutorialDomestic.bottomBar.top + 1, JSON.stringify({ card: tutorialDomestic.card, mobile: tutorialDomestic.mobileBar, bottom: tutorialDomestic.bottomBar }));
+  check(`[${width}] 주식 화면 온보딩 카드도 뷰포트 안에 들어옴`, tutorialDomestic.exists && tutorialDomestic.card.left >= -1 && tutorialDomestic.card.right <= tutorialDomestic.innerWidth + 1 && tutorialDomestic.card.top >= -1 && tutorialDomestic.card.bottom <= tutorialDomestic.viewportHeight + 1 && tutorialDomestic.buttonOverlap.length === 0 && tutorialDomestic.overflowing.length === 0, JSON.stringify({ card: tutorialDomestic.card, overlap: tutorialDomestic.buttonOverlap, overflow: tutorialDomestic.overflowing }));
+  await page.evaluate("skipTutorial();");
+  await page.waitForTimeout(80);
+
+  const modalOverlay = async () => page.evaluate(`(() => {
+    ${PAGE_HELPERS}
+    const root = document.getElementById('modalRoot');
+    const box = root.querySelector('.modal-box');
+    const bottomBar = document.getElementById('bottomBar');
+    const close = box ? box.querySelector('.modal-close') : null;
+    const buttons = box ? [...box.querySelectorAll('button,input,select')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map(rect) : [];
+    const buttonOverlap = [];
+    for (let i = 0; i < buttons.length; i++) for (let j = i + 1; j < buttons.length; j++) {
+      if (intersects(buttons[i], buttons[j])) buttonOverlap.push(i + '-' + j);
+    }
+    const b = box ? rect(box) : null;
+    const cr = close ? rect(close) : null;
+    return {
+      on: root.classList.contains('on'), box: b, close: cr,
+      closeInside: !!b && !!cr && cr.left >= b.left - 1 && cr.right <= b.right + 1 && cr.top >= b.top - 1 && cr.bottom <= b.bottom + 1,
+      bottomBar: rect(bottomBar),
+      buttonOverlap,
+      overflowing: box ? overflowing(box, innerWidth) : [],
+      scrollWidth: document.documentElement.scrollWidth, innerWidth, viewportHeight: innerHeight,
+      scrollHeight: box ? box.scrollHeight : 0, clientHeight: box ? box.clientHeight : 0,
+      overflowY: box ? getComputedStyle(box).overflowY : ''
+    };
+  })()`);
+
+  await page.evaluate("openNotifModal();");
+  await page.waitForTimeout(80);
+  const notif = await modalOverlay();
+  check(`[${width}] 알림 모달이 뷰포트 안에 표시됨`, notif.on && notif.box && notif.box.left >= -1 && notif.box.right <= notif.innerWidth + 1 && notif.box.top >= -1 && notif.box.bottom <= notif.viewportHeight + 1, JSON.stringify(notif.box));
+  check(`[${width}] 알림 모달의 닫기·내부 버튼이 겹치지 않고 모달 안에 있음`, notif.closeInside && notif.buttonOverlap.length === 0 && notif.overflowing.length === 0 && notif.scrollWidth <= notif.innerWidth + 1, JSON.stringify({ close: notif.closeInside, overlap: notif.buttonOverlap, overflow: notif.overflowing }));
+  check(`[${width}] 알림 모달이 하단 바 위에 표시됨`, notif.box && notif.box.bottom <= notif.bottomBar.top + 1, `${Math.round(notif.box && notif.box.bottom)} <= ${Math.round(notif.bottomBar.top)}`);
+  await page.evaluate("closeModal();");
+
+  await page.evaluate(() => openModal('아주 긴 알림', '<p>' + '아주 긴 알림 내용이 좁은 화면에서도 넘치지 않고 모달 안에서 스크롤되는지 확인합니다. '.repeat(40) + '</p><div class="button-row"><button class="ghost">나중에</button><button class="buy">확인</button></div>'));
+  await page.waitForTimeout(80);
+  const longModal = await modalOverlay();
+  check(`[${width}] 긴 모달이 뷰포트 안에서 내부 스크롤됨`, longModal.on && longModal.box && longModal.box.top >= -1 && longModal.box.bottom <= longModal.viewportHeight + 1 && longModal.scrollHeight > longModal.clientHeight + 1 && /auto|scroll/.test(longModal.overflowY), JSON.stringify({ box: longModal.box, scrollHeight: longModal.scrollHeight, clientHeight: longModal.clientHeight, overflowY: longModal.overflowY }));
+  check(`[${width}] 긴 모달의 버튼이 가로로 넘치거나 겹치지 않음`, longModal.box && longModal.closeInside && longModal.buttonOverlap.length === 0 && longModal.overflowing.length === 0 && longModal.scrollWidth <= longModal.innerWidth + 1, JSON.stringify({ overlap: longModal.buttonOverlap, overflow: longModal.overflowing }));
+  await page.evaluate(`(() => {
+    const box = document.querySelector('.modal-box');
+    if (box) box.scrollTop = box.scrollHeight;
+  })()`);
+  const longModalBottom = await page.evaluate(`(() => {
+    ${PAGE_HELPERS}
+    const box = document.querySelector('.modal-box');
+    const row = box && box.querySelector('.button-row');
+    const b = box ? rect(box) : null;
+    const r = row ? rect(row) : null;
+    const buttons = row ? [...row.querySelectorAll('button')].map(rect) : [];
+    return { box: b, row: r, buttons, overflowing: box ? overflowing(box, innerWidth) : [] };
+  })()`);
+  check(`[${width}] 긴 모달 하단 버튼이 모달 안에서 보임`, longModalBottom.box && longModalBottom.row && longModalBottom.row.left >= longModalBottom.box.left - 1 && longModalBottom.row.right <= longModalBottom.box.right + 1 && longModalBottom.row.bottom <= longModalBottom.box.bottom + 1 && longModalBottom.overflowing.length === 0, JSON.stringify(longModalBottom));
+  await page.evaluate("closeModal();");
+
+  await setup("show('domestic'); window.scrollTo(0, 0); renderMobileTradeBar(); document.getElementById('toastWrap').innerHTML = ''; for (let i = 0; i < 3; i++) showToast('긴 알림 제목 ' + i, '아주 긴 토스트 내용이 좁은 화면에서도 넘치지 않고 고정 바와 겹치지 않는지 확인합니다. '.repeat(2));");
+  await page.waitForTimeout(100);
+  const toast = await page.evaluate(`(() => {
+    ${PAGE_HELPERS}
+    const wrap = document.getElementById('toastWrap');
+    const mobileBar = document.getElementById('mobileTradeBar');
+    const bottomBar = document.getElementById('bottomBar');
+    const items = [...wrap.querySelectorAll('.toast')].map(rect);
+    const pairOverlap = [];
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      if (intersects(items[i], items[j])) pairOverlap.push(i + '-' + j);
+    }
+    const w = rect(wrap), m = rect(mobileBar), b = rect(bottomBar);
+    return {
+      count: items.length, wrap: w, items, mobileBar: m, bottomBar: b,
+      mobileOn: mobileBar.classList.contains('on'),
+      pairOverlap,
+      coversBottom: intersects(w, b), coversMobile: intersects(w, m),
+      itemCoversBottom: items.some(r => intersects(r, b)),
+      itemCoversMobile: items.some(r => intersects(r, m)),
+      overflowing: overflowing(wrap, innerWidth),
+      scrollWidth: document.documentElement.scrollWidth, innerWidth, viewportHeight: innerHeight
+    };
+  })()`);
+  check(`[${width}] 토스트가 모바일 거래 바·하단 바를 가리지 않음`, toast.mobileOn && toast.count >= 3 && !toast.coversMobile && !toast.coversBottom && !toast.itemCoversMobile && !toast.itemCoversBottom, JSON.stringify({ wrap: toast.wrap, mobile: toast.mobileBar, bottom: toast.bottomBar, count: toast.count }));
+  check(`[${width}] 토스트가 뷰포트 안에서 서로 겹치지 않음`, toast.wrap.left >= -1 && toast.wrap.right <= toast.innerWidth + 1 && toast.wrap.top >= -1 && toast.wrap.bottom <= toast.viewportHeight + 1 && toast.items.every(r => r.left >= -1 && r.right <= toast.innerWidth + 1 && r.top >= -1 && r.bottom <= toast.viewportHeight + 1) && toast.pairOverlap.length === 0 && toast.overflowing.length === 0 && toast.scrollWidth <= toast.innerWidth + 1, JSON.stringify({ wrap: toast.wrap, pairOverlap: toast.pairOverlap, overflow: toast.overflowing }));
+  await page.evaluate("document.getElementById('toastWrap').innerHTML = '';");
+
+  await setup("show('domestic'); window.scrollTo(0, 0); renderMobileTradeBar();");
+  const scrollChrome = await page.evaluate(`(() => {
+    ${PAGE_HELPERS}
+    const cards = [...document.querySelectorAll('#domestic .card')];
+    const mobileBar = document.getElementById('mobileTradeBar');
+    const bottomBar = document.getElementById('bottomBar');
+    const m = rect(mobileBar), b = rect(bottomBar);
+    const issues = [];
+    let checked = 0;
+    let docksVisible = 0;
+    for (const card of cards) {
+      card.scrollIntoView({ block: 'center' });
+      const dock = card.querySelector('.trade-dock');
+      const d = dock ? rect(dock) : null;
+      const dockVisible = !!d && d.width > 0 && d.top < innerHeight && d.bottom > 0;
+      if (dockVisible) {
+        docksVisible++;
+        checked++;
+        if (d.top < -1 || d.bottom > innerHeight + 1) issues.push('독-뷰포트:' + Math.round(d.top) + '/' + Math.round(d.bottom));
+        if (intersects(d, m)) issues.push('독-모바일거래바:' + Math.round(d.bottom) + '>' + Math.round(m.top));
+        if (intersects(d, b)) issues.push('독-하단바:' + Math.round(d.bottom) + '>' + Math.round(b.top));
+      }
+      const controls = [...card.querySelectorAll('button,input')].filter(e => !dock || !dock.contains(e));
+      for (const el of controls) {
+        const r = rect(el);
+        if (!(r.width > 0 && r.height > 0 && r.top < innerHeight && r.bottom > 0)) continue;
+        if (dockVisible && intersects(r, d)) issues.push('스티키독-버튼:' + (el.innerText || el.ariaLabel || el.tagName));
+        if (intersects(r, m)) issues.push('모바일거래바-버튼:' + (el.innerText || el.ariaLabel || el.tagName));
+        if (intersects(r, b)) issues.push('하단바-버튼:' + (el.innerText || el.ariaLabel || el.tagName));
+      }
+    }
+    const barControls = [...mobileBar.querySelectorAll('select,input,button')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map(rect);
+    const barControlsOutside = barControls.filter(r => r.left < m.left - 1 || r.right > m.right + 1 || r.top < m.top - 1 || r.bottom > m.bottom + 1);
+    const barControlOverlap = [];
+    for (let i = 0; i < barControls.length; i++) for (let j = i + 1; j < barControls.length; j++) {
+      if (intersects(barControls[i], barControls[j])) barControlOverlap.push(i + '-' + j);
+    }
+    return { cards: cards.length, checked, docksVisible, issues, mobileBar: m, bottomBar: b, barsOverlap: intersects(m, b), barControls, barControlsOutside, barControlOverlap };
+  })()`);
+  check(`[${width}] 스크롤한 카드의 매도 입력·버튼이 고정 바에 가리지 않음`, scrollChrome.issues.length === 0 && (width > 360 ? scrollChrome.checked > 0 : scrollChrome.docksVisible === 0), JSON.stringify({ checked: scrollChrome.checked, docksVisible: scrollChrome.docksVisible, issues: scrollChrome.issues }));
+  check(`[${width}] 모바일 거래 바가 하단 바에 겹치지 않음`, !scrollChrome.barsOverlap, JSON.stringify({ mobile: scrollChrome.mobileBar, bottom: scrollChrome.bottomBar }));
+  check(`[${width}] 모바일 거래 바의 입력·버튼이 바 안에서 겹치지 않음`, scrollChrome.barControls.length > 0 && scrollChrome.barControlsOutside.length === 0 && scrollChrome.barControlOverlap.length === 0, JSON.stringify({ controls: scrollChrome.barControls.length, outside: scrollChrome.barControlsOutside, overlap: scrollChrome.barControlOverlap }));
+
   const bottom = await page.evaluate(`(() => {
     const bar = document.getElementById('bottomBar');
     const rects = [...bar.querySelectorAll('button')].map(b => { const r = b.getBoundingClientRect(); return { text: b.innerText.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }; });
