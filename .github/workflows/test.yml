@@ -15,6 +15,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+      # 실제 Chromium으로 돌리는 레이아웃·GitHub Pages 하위 경로 테스트는
+      # playwright-core·@sparticuz/chromium이 필요합니다.
+      - name: Install dependencies
+        run: npm ci
       - name: 저장 파일 이스케이프 감사
         run: npm run audit
       - name: 전체 회귀 테스트
