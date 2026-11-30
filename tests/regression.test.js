@@ -1078,6 +1078,52 @@ const RESET = total => `
   check('환생 후 구버전 세이브도 낮은 시세로 이전', migrated.market==="rebirth" && migrated.prices.every((p,i)=>p<after.base[i]*0.2), JSON.stringify(migrated));
 }
 
+// ── 부동산 매수·매도 즉시 화면 반영 ─────────────────────────
+{
+  const g = createGame();
+  const bought = g.run(`(()=>{
+    state.cash=200000000; state.settings.confirmTrades=false;
+    activePage=()=>"realestate";
+    realestatePage();
+    buyEstate("land");
+    const html=document.getElementById("realestate").innerHTML;
+    return {qty:(state.estate.land||{}).qty||0, pill:html.includes('data-live="estate:land:qty">1채'), len:html.length};
+  })()`);
+  check('부동산 매수 직후 현재 화면 수량 즉시 갱신', bought.qty === 1 && bought.pill === true, JSON.stringify(bought));
+
+  const sold = g.run(`(()=>{
+    sellEstate("land");
+    const html=document.getElementById("realestate").innerHTML;
+    return {qty:(state.estate.land||{}).qty||0, pill:html.includes('data-live="estate:land:qty">0채')};
+  })()`);
+  check('부동산 매도 직후 현재 화면 수량 즉시 갱신', sold.qty === 0 && sold.pill === true, JSON.stringify(sold));
+}
+
+// ── 모두에게 같은 하루 시세 ─────────────────────────────────
+{
+  const a = createGame(1), b = createGame(2);
+  const setup = phase => `setDayClock(dayStartMs(300)+3600*1000); clearGame(true); state.economy.phase="${phase}"; 1`;
+  a.run(setup("호황")); b.run(setup("불황"));
+  const pa = a.run('stocks.map(s=>s.price)'), pb = b.run('stocks.map(s=>s.price)');
+  check('같은 날 새 런은 경기 국면과 무관하게 같은 주가', JSON.stringify(pa) === JSON.stringify(pb), `${pa[0]}/${pb[0]}`);
+  check('새 런이 시작가가 아닌 오늘의 공유 기준가에서 시작', a.run('stocks.some(s=>s.price!==s.start)') === true && a.run('stocks.filter(s=>!isIndexFund(s)).every(s=>s.price===sharedDayClose(s,marketDayIndex()))') === true);
+  check('같은 날 일일 시장 변동률이 모든 플레이어에게 동일', a.run('dailyMarketReturn(300)') === b.run('dailyMarketReturn(300)'));
+  check('같은 날 새 런의 일일 변동률도 동일', JSON.stringify(a.run('stocks.map(s=>s.dayRet)')) === JSON.stringify(b.run('stocks.map(s=>s.dayRet)')));
+}
+
+// ── 탭별 주소 ─────────────────────────────────────────
+{
+  const g = createGame();
+  const r = g.run(`({root:pageFromPath("/"),dash:pageFromPath("/dashboard"),assets:pageFromPath("/assets/"),stocks:pageFromPath("/stocks/foreign"),unknown:pageFromPath("/nope"),path:pagePath("portfolio"),noHistory:(()=>{try{syncPageUrl("portfolio");return true;}catch(e){return false;}})()})`);
+  check('탭별 주소가 서로 다름', r.root === "dashboard" && r.dash === "dashboard" && r.assets === "portfolio" && r.stocks === "foreign" && r.unknown === null && r.path === "/assets", JSON.stringify(r));
+  check('History API가 없어도 주소 갱신이 오류를 내지 않음', r.noHistory === true);
+
+  const h = createGame();
+  h.run('globalThis.history={urls:[],pushState(state,title,url){this.urls.push(url);}}; globalThis.location={pathname:"/assets",search:"",hash:""}; syncPageUrl("realestate"); syncPageUrl("dashboard"); 1');
+  const urls = h.run('history.urls');
+  check('화면 이동 시 탭별 주소로 변경', urls[0] === "/realestate" && urls[1] === "/dashboard", JSON.stringify(urls));
+}
+
 const failed = results.filter(r => !r.pass);
 console.log(`\n== ${results.length - failed.length}/${results.length} passed ==`);
 if (failed.length) process.exit(1);

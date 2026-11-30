@@ -1,7 +1,7 @@
 /* 머니 플레이그라운드 서비스 워커
    - 앱 셸(HTML)은 네트워크 우선 + HTTP 캐시까지 건너뛰어(cache:"no-store") 새 배포가 첫 로드에 바로 보입니다.
    - 오프라인이면 마지막으로 받아 둔 캐시로 대체합니다. */
-const CACHE = "mpg-v4";
+const CACHE = "mpg-v5";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 
 // 설치 시점에 이미 활동 중인 서비스워커가 있으면 "업데이트"입니다.
@@ -94,6 +94,11 @@ self.addEventListener("fetch", event => {
         if (res && res.ok) {
           const copy = res.clone();
           caches.open(CACHE).then(c => c.put(event.request, copy)).catch(() => {});
+        }
+        // 정적 호스트가 /dashboard 같은 SPA 경로를 404로 돌려주면 저장해 둔 앱 셸로
+        // 대신 응답합니다. 그러면 주소는 그대로 남고 앱이 경로를 읽어 화면을 엽니다.
+        if (event.request.mode === "navigate" && res && res.status === 404) {
+          return caches.match("./index.html").then(r => r || res);
         }
         return res;
       })

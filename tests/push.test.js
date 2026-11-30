@@ -126,7 +126,7 @@ function createGame() {
   {
     check('서비스워커에 push 핸들러', sw.includes('addEventListener("push"') && sw.includes('showNotification'));
     check('서비스워커에 알림 클릭 핸들러', sw.includes('addEventListener("notificationclick"') && sw.includes('openWindow'));
-    check('서비스워커 캐시 버전 갱신', /const CACHE = "mpg-v4"/.test(sw));
+    check('서비스워커 캐시 버전 갱신', /const CACHE = "mpg-v5"/.test(sw));
   }
 
   console.log('');

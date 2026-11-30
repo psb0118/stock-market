@@ -168,6 +168,12 @@ function createEnv({ visibility = 'visible', modal = null, activeElement = null 
   check('visibilitychange만으로도 복귀 시 갱신', env.calls.reload === before + 1, `${before}→${env.calls.reload}`);
 }
 
+// ── 6. SPA 경로 404는 앱 셸로 대체 (탭별 주소 직접 열기) ─────────
+{
+  const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  check('navigate 404면 캐시한 index.html로 대체', /event\.request\.mode === "navigate" && res && res\.status === 404/.test(sw) && /caches\.match\("\.\/index\.html"\)/.test(sw));
+}
+
 console.log('');
 console.log(`== ${pass}/${pass + fail} passed ==`);
 process.exit(fail ? 1 : 0);

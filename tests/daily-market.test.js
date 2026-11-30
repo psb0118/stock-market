@@ -285,8 +285,8 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
 {
   const g = createGame();
   g.run('dailyMarketReturn=()=>0; dailyStockReturn=()=>0.3; setDayClock(dayStartMs(1)+1000); tickMarket(); clearGame(true); 1');
-  const r = g.run('stocks.every(s=>s.prevClose===s.start && s.dayOpen===s.start && s.dayRet===0)');
-  check('게임 초기화 시 일일 시세도 초기화', r === true);
+  const r = g.run(`(()=>{ const d=marketDayIndex(); return stocks.filter(s=>!isIndexFund(s)).every(s=>s.dayIndex===d && s.price===sharedDayClose(s,d) && s.prevClose===(d>0?sharedDayClose(s,d-1):s.start)) && stocks.filter(s=>isIndexFund(s)).every(s=>s.dayIndex===d && s.price>0 && s.prevClose>0); })()`);
+  check('게임 초기화 시 오늘의 공유 시세로 초기화', r === true);
 }
 
 // ── 토스트 미리보기 ────────────────────────────
