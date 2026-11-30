@@ -525,7 +525,7 @@ body.no-effects *{box-shadow:none!important}
   .modal-box .notify-grid{grid-template-columns:1fr 1fr;gap:6px}
   .modal-box .notify-toggle{font-size:11px;padding:7px 8px;min-height:38px}
   .toast-wrap{left:12px;right:12px;bottom:150px;max-width:none;max-height:calc(100vh - 166px);overflow-x:hidden;overflow-y:auto}
-  body.has-mobile-trade .toast-wrap{bottom:calc(184px + env(safe-area-inset-bottom));max-height:calc(100vh - 200px)}
+  body.has-mobile-trade .toast-wrap{bottom:var(--mobile-trade-offset,calc(184px + env(safe-area-inset-bottom)));max-height:calc(100vh - var(--mobile-trade-offset,184px) - 4px)}
   .breaking{left:12px;right:12px;top:8px;transform:none;width:auto;max-width:none}
 }
 @media(max-width:360px){
@@ -612,8 +612,6 @@ body.no-effects *{box-shadow:none!important}
   #mobileTradeBar.on{grid-template-columns:minmax(0,1fr) 42px 46px 46px;left:5px;right:5px;padding:4px}
   #mobileTradeBar button{font-size:11px}
   #mobileTradeBar.on #mobileTradeInfo{display:none}
-  /* 320px에서는 고정 거래 바와 중복되는 스티키 독을 숨겨 입력·버튼이 가려지지 않게 합니다. */
-  body.has-mobile-trade .trade.trade-dock{display:none}
 }
 body.dark .intel-row,body.dark .lot-row,body.dark .risk-card,body.dark .challenge-card,body.dark .tax-account-card{border-color:#2a3a4d;background:#0f1a26}
 body.dark .tax-account-card.on{border-color:#2dd4bf;background:#0d2b26}
@@ -633,7 +631,7 @@ body.dark .flow-line b{color:#dbe4ef}
 .tutorial-dots{display:flex;gap:5px;margin-top:10px}.tutorial-dots span{width:7px;height:7px;border-radius:50%;background:#d0d5dd}.tutorial-dots span.on{background:#12b76a;width:20px;border-radius:9px}
 .tutorial-target{outline:3px solid #12b76a;outline-offset:4px;border-radius:10px;box-shadow:0 0 0 5px rgba(18,183,106,.18)}
 @media(max-width:850px){.tutorial-card{bottom:calc(96px + env(safe-area-inset-bottom))}}
-@media(max-width:850px){body.has-mobile-trade .tutorial-card{bottom:calc(184px + env(safe-area-inset-bottom))}}
+@media(max-width:850px){body.has-mobile-trade .tutorial-card{bottom:var(--mobile-trade-offset,calc(184px + env(safe-area-inset-bottom)))}}
 @media(max-width:600px){.tutorial-card{padding:14px}.tutorial-card h3{font-size:15px}}
 .tax-ledger-wrap{overflow-x:auto;border:1px solid #eaecf0;border-radius:12px}
 .tax-ledger-wrap .ledger-table{width:100%;border-collapse:collapse}
@@ -5520,24 +5518,54 @@ function renderMobileTradeBar(){
   const on=MOBILE_TRADE_PAGES.includes(page);
   if(bar.classList&&bar.classList.toggle) bar.classList.toggle("on",on);
   if(document.body&&document.body.classList&&document.body.classList.toggle) document.body.classList.toggle("has-mobile-trade",on);
-  if(!on) return;
+  if(!on){ syncMobileTradeOffset(); return; }
   const list=mobileTradeList(), sel=$("mobile-stock");
-  if(!sel) return;
-  if(!list.length){ sel.innerHTML=`<option value="">종목 없음</option>`; return; }
+  if(!sel){ syncMobileTradeOffset(); return; }
+  if(!list.length){ sel.innerHTML=`<option value="">종목 없음</option>`; syncMobileTradeOffset(); return; }
   if(!list.some(s=>s.id===state.ui.mobileStock)) state.ui.mobileStock=list[0].id;
   sel.innerHTML=list.map(s=>`<option value="${s.id}" ${s.id===state.ui.mobileStock?"selected":""}>${escHtml(s.name)}</option>`).join("");
   sel.value=state.ui.mobileStock;
   renderMobileTradeInfo();
 }
+// 온보딩·토스트가 거래 바의 실제 높이(안내 줄 수·안전 영역)를 따라가도록
+// 고정 px 대신 측정값을 CSS 변수로 넘깁니다.
+function mobileTradeOffsetPx(){
+  const bar=document.getElementById("mobileTradeBar");
+  if(!bar || !bar.classList || !bar.classList.contains("on")) return 0;
+  const br=bar.getBoundingClientRect ? bar.getBoundingClientRect() : null;
+  if(!br || br.height<=0) return 0;
+  const bottomBar=document.getElementById("bottomBar");
+  const bb=bottomBar && bottomBar.getBoundingClientRect ? bottomBar.getBoundingClientRect() : null;
+  const bottomInset=bb && bb.height>0 ? Math.max(0, innerHeight-bb.top) : 88;
+  return Math.ceil(br.height + bottomInset + 12);
+}
+function syncMobileTradeOffset(){
+  const root=document.documentElement;
+  if(!root || !root.style) return;
+  const offset=mobileTradeOffsetPx();
+  if(offset>0) root.style.setProperty("--mobile-trade-offset",offset+"px");
+  else root.style.removeProperty("--mobile-trade-offset");
+}
+let mobileTradeOffsetObserver=null;
+function watchMobileTradeBarOffset(){
+  const bar=document.getElementById("mobileTradeBar");
+  if(!bar || typeof ResizeObserver==="undefined" || bar.__offsetWatched) return;
+  try{
+    mobileTradeOffsetObserver=new ResizeObserver(()=>syncMobileTradeOffset());
+    mobileTradeOffsetObserver.observe(bar);
+    bar.__offsetWatched=true;
+  }catch(e){}
+}
 function renderMobileTradeInfo(){
   const box=$("mobileTradeInfo"); if(!box) return;
   const s=stock(((($("mobile-stock")||{}).value)||(state.ui&&state.ui.mobileStock)||""));
-  if(!s){ box.textContent="거래할 종목이 없습니다."; return; }
+  if(!s){ box.textContent="거래할 종목이 없습니다."; syncMobileTradeOffset(); return; }
   const acct=state.tax.mode, max=maxBuyQty(s), available=accountQty(s,acct);
   const qty=Math.max(1,Math.floor(+((($("mobile-trade-qty")||{}).value)||1)||1));
   const p=taxPreviewFor(s,Math.min(qty,Math.max(1,available)),acct);
   const taxText=available>0&&p.ok?`<div>${acct==="pension"?`인출세 이연 ${won(Math.max(0,p.profitKRW*.055))}`:`예상 세금 ${won(p.tax)} · 세후 ${won(p.netKRW)}`}</div>`:"";
   box.innerHTML=`<div>${taxModeLabel(acct)} · 매수 가능 ${max.toLocaleString("ko-KR")}주 · 매도 가능 ${available.toLocaleString("ko-KR")}주</div>${taxText}`;
+  syncMobileTradeOffset();
 }
 function mobileTradeSelect(id){
   ensureAdvancedState();
@@ -7437,6 +7465,9 @@ function init(){
   ipoPage(); shortPage(); guidePage();
   // 저장 데이터를 먼저 불러온 뒤 화면을 그려야 잠금 상태·보유 현황·등급이 올바르게 표시됩니다.
   loadGame();
+  watchMobileTradeBarOffset();
+  syncMobileTradeOffset();
+  try{ if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>syncMobileTradeOffset()).catch(()=>{}); }catch(e){}
   const runawayRecovery=openRunawayRecovery();
   nav(); // 저장된 진행에 맞춰 잠금 표시를 다시 그립니다.
   ensureAdvancedState();
@@ -7462,6 +7493,7 @@ function init(){
   startLoops();
   if(typeof window!=="undefined" && window.addEventListener){
     window.addEventListener("beforeunload",()=>{ try{ saveGame(); }catch(e){} });
+    window.addEventListener("resize",()=>syncMobileTradeOffset());
     window.addEventListener("storage",e=>{ if(e.key===SAVE_KEY && e.newValue) handleExternalSave(); });
     window.addEventListener("error",e=>{ try{ logError("window",(e&&e.error)||{message:e&&e.message}); notify("system","오류가 발생했습니다",String((e&&e.message)||"알 수 없는 오류")); }catch(_){} });
     window.addEventListener("unhandledrejection",e=>{ try{ logError("promise",e&&e.reason); }catch(_){} });

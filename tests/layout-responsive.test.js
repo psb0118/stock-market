@@ -9,6 +9,7 @@
  *  - 대시보드·포트폴리오(9개 탭)·경제·공매도: 카드/행/버튼의 가로 넘침과 겹침,
  *    하단 바가 마지막 내용을 가리는지
  *  - 나머지 주요 메뉴(주식·금융상품·리더보드·환생·도움말·설정): 가로 넘침과 빈 화면 여부
+ *  - 모바일 온보딩·모달·토스트(최대 5개)와 고정 거래 바·스티키 독의 실제 겹침
  *
  * 브라우저는 @sparticuz/chromium(번들 lib 포함)을 사용하므로 별도 시스템 패키지 설치가 필요 없습니다.
  * 실행: node tests/layout-responsive.test.js
@@ -360,6 +361,24 @@ async function inspect(page, width) {
   const tutorialDomestic = await tutorialOverlay();
   check(`[${width}] 주식 화면 온보딩이 모바일 거래 바를 가리지 않음`, tutorialDomestic.exists && tutorialDomestic.mobileOn && tutorialDomestic.card.bottom <= tutorialDomestic.mobileBar.top + 1 && tutorialDomestic.card.bottom <= tutorialDomestic.bottomBar.top + 1, JSON.stringify({ card: tutorialDomestic.card, mobile: tutorialDomestic.mobileBar, bottom: tutorialDomestic.bottomBar }));
   check(`[${width}] 주식 화면 온보딩 카드도 뷰포트 안에 들어옴`, tutorialDomestic.exists && tutorialDomestic.card.left >= -1 && tutorialDomestic.card.right <= tutorialDomestic.innerWidth + 1 && tutorialDomestic.card.top >= -1 && tutorialDomestic.card.bottom <= tutorialDomestic.viewportHeight + 1 && tutorialDomestic.buttonOverlap.length === 0 && tutorialDomestic.overflowing.length === 0, JSON.stringify({ card: tutorialDomestic.card, overlap: tutorialDomestic.buttonOverlap, overflow: tutorialDomestic.overflowing }));
+
+  // 안내가 3줄 이상으로 늘어난 경우에도 측정된 바 높이만큼 온보딩을 올립니다.
+  await page.evaluate(() => {
+    const info = document.getElementById('mobileTradeInfo');
+    if (info) {
+      info.style.display = 'block';
+      info.innerHTML = '<div>연금저축 · 매수 가능 123,456주 · 매도 가능 123,456주</div><div>예상 세금 123,456,789원 · 세후 987,654,321원</div><div>세금 안내 세 번째 줄도 바 높이에 포함합니다.</div>';
+    }
+  });
+  await page.waitForTimeout(120);
+  const tutorialLongInfo = await tutorialOverlay();
+  check(`[${width}] 거래 바 안내 3줄에서도 온보딩이 바를 가리지 않음`, tutorialLongInfo.exists && tutorialLongInfo.mobileOn && tutorialLongInfo.mobileBar.height > 80 && tutorialLongInfo.card.bottom <= tutorialLongInfo.mobileBar.top + 1 && tutorialLongInfo.card.bottom <= tutorialLongInfo.bottomBar.top + 1 && tutorialLongInfo.card.top >= -1 && tutorialLongInfo.card.bottom <= tutorialLongInfo.viewportHeight + 1, JSON.stringify({ card: tutorialLongInfo.card, mobile: tutorialLongInfo.mobileBar }));
+  await page.evaluate(() => {
+    const info = document.getElementById('mobileTradeInfo');
+    if (info) info.style.display = '';
+    renderMobileTradeInfo();
+  });
+  await page.waitForTimeout(80);
   await page.evaluate("skipTutorial();");
   await page.waitForTimeout(80);
 
@@ -417,7 +436,7 @@ async function inspect(page, width) {
   check(`[${width}] 긴 모달 하단 버튼이 모달 안에서 보임`, longModalBottom.box && longModalBottom.row && longModalBottom.row.left >= longModalBottom.box.left - 1 && longModalBottom.row.right <= longModalBottom.box.right + 1 && longModalBottom.row.bottom <= longModalBottom.box.bottom + 1 && longModalBottom.overflowing.length === 0, JSON.stringify(longModalBottom));
   await page.evaluate("closeModal();");
 
-  await setup("show('domestic'); window.scrollTo(0, 0); renderMobileTradeBar(); document.getElementById('toastWrap').innerHTML = ''; for (let i = 0; i < 3; i++) showToast('긴 알림 제목 ' + i, '아주 긴 토스트 내용이 좁은 화면에서도 넘치지 않고 고정 바와 겹치지 않는지 확인합니다. '.repeat(2));");
+  await setup("show('domestic'); window.scrollTo(0, 0); renderMobileTradeBar(); state.notify.toastMax = 5; document.getElementById('toastWrap').innerHTML = ''; for (let i = 0; i < 5; i++) showToast('긴 알림 제목 ' + i, '아주 긴 토스트 내용이 좁은 화면에서도 넘치지 않고 고정 바와 겹치지 않는지 확인합니다. '.repeat(2));");
   await page.waitForTimeout(100);
   const toast = await page.evaluate(`(() => {
     ${PAGE_HELPERS}
@@ -441,9 +460,38 @@ async function inspect(page, width) {
       scrollWidth: document.documentElement.scrollWidth, innerWidth, viewportHeight: innerHeight
     };
   })()`);
-  check(`[${width}] 토스트가 모바일 거래 바·하단 바를 가리지 않음`, toast.mobileOn && toast.count >= 3 && !toast.coversMobile && !toast.coversBottom && !toast.itemCoversMobile && !toast.itemCoversBottom, JSON.stringify({ wrap: toast.wrap, mobile: toast.mobileBar, bottom: toast.bottomBar, count: toast.count }));
+  check(`[${width}] 토스트 5개가 모바일 거래 바·하단 바를 가리지 않음`, toast.mobileOn && toast.count === 5 && !toast.coversMobile && !toast.coversBottom && !toast.itemCoversMobile && !toast.itemCoversBottom, JSON.stringify({ wrap: toast.wrap, mobile: toast.mobileBar, bottom: toast.bottomBar, count: toast.count }));
   check(`[${width}] 토스트가 뷰포트 안에서 서로 겹치지 않음`, toast.wrap.left >= -1 && toast.wrap.right <= toast.innerWidth + 1 && toast.wrap.top >= -1 && toast.wrap.bottom <= toast.viewportHeight + 1 && toast.items.every(r => r.left >= -1 && r.right <= toast.innerWidth + 1 && r.top >= -1 && r.bottom <= toast.viewportHeight + 1) && toast.pairOverlap.length === 0 && toast.overflowing.length === 0 && toast.scrollWidth <= toast.innerWidth + 1, JSON.stringify({ wrap: toast.wrap, pairOverlap: toast.pairOverlap, overflow: toast.overflowing }));
-  await page.evaluate("document.getElementById('toastWrap').innerHTML = '';");
+  await page.evaluate("document.getElementById('toastWrap').innerHTML = ''; state.notify.toastMax = 3;");
+
+  // 안내가 3줄일 때도 토스트가 바 위에 머무는지 확인합니다.
+  await setup("show('domestic'); window.scrollTo(0, 0); renderMobileTradeBar(); document.getElementById('toastWrap').innerHTML = '';");
+  await page.evaluate(() => {
+    const info = document.getElementById('mobileTradeInfo');
+    if (info) {
+      info.style.display = 'block';
+      info.innerHTML = '<div>연금저축 · 매수 가능 123,456주 · 매도 가능 123,456주</div><div>예상 세금 123,456,789원 · 세후 987,654,321원</div><div>세금 안내 세 번째 줄도 바 높이에 포함합니다.</div>';
+    }
+    for (let i = 0; i < 3; i++) showToast('안내 3줄 토스트 ' + i, '거래 바 안내가 길어져도 토스트가 바와 겹치지 않는지 확인합니다. '.repeat(2));
+  });
+  await page.waitForTimeout(120);
+  const toastLongInfo = await page.evaluate(`(() => {
+    ${PAGE_HELPERS}
+    const wrap = document.getElementById('toastWrap');
+    const mobileBar = document.getElementById('mobileTradeBar');
+    const bottomBar = document.getElementById('bottomBar');
+    const items = [...wrap.querySelectorAll('.toast')].map(rect);
+    return {
+      count: items.length, wrap: rect(wrap), mobileBar: rect(mobileBar), bottomBar: rect(bottomBar),
+      mobileOn: mobileBar.classList.contains('on'),
+      itemCoversMobile: items.some(r => intersects(r, rect(mobileBar))),
+      itemCoversBottom: items.some(r => intersects(r, rect(bottomBar))),
+      coversMobile: intersects(wrap, mobileBar), coversBottom: intersects(wrap, bottomBar),
+      overflowing: overflowing(wrap, innerWidth), innerWidth, viewportHeight: innerHeight
+    };
+  })()`);
+  check(`[${width}] 거래 바 안내 3줄에서도 토스트가 바를 가리지 않음`, toastLongInfo.mobileOn && toastLongInfo.mobileBar.height > 80 && toastLongInfo.count === 3 && !toastLongInfo.coversMobile && !toastLongInfo.coversBottom && !toastLongInfo.itemCoversMobile && !toastLongInfo.itemCoversBottom && toastLongInfo.wrap.top >= -1 && toastLongInfo.wrap.bottom <= toastLongInfo.viewportHeight + 1 && toastLongInfo.overflowing.length === 0, JSON.stringify({ wrap: toastLongInfo.wrap, mobile: toastLongInfo.mobileBar, count: toastLongInfo.count }));
+  await page.evaluate("document.getElementById('toastWrap').innerHTML = ''; document.getElementById('mobileTradeInfo').style.display = ''; renderMobileTradeInfo();");
 
   await setup("show('domestic'); window.scrollTo(0, 0); renderMobileTradeBar();");
   const scrollChrome = await page.evaluate(`(() => {
@@ -456,8 +504,15 @@ async function inspect(page, width) {
     let checked = 0;
     let docksVisible = 0;
     for (const card of cards) {
-      card.scrollIntoView({ block: 'center' });
       const dock = card.querySelector('.trade-dock');
+      // 카드 하단을 뷰포트 중앙 아래로 올려 스티키 독을 실제 조작 위치에 둡니다.
+      // scrollIntoView는 sticky 요소를 뷰포트 끝에 붙여 버리므로 문서 좌표로 직접 이동합니다.
+      if (dock) {
+        const target = window.scrollY + card.getBoundingClientRect().bottom - innerHeight * 0.55;
+        window.scrollTo(0, Math.max(0, target));
+      } else {
+        card.scrollIntoView({ block: 'center' });
+      }
       const d = dock ? rect(dock) : null;
       const dockVisible = !!d && d.width > 0 && d.top < innerHeight && d.bottom > 0;
       if (dockVisible) {
@@ -484,7 +539,7 @@ async function inspect(page, width) {
     }
     return { cards: cards.length, checked, docksVisible, issues, mobileBar: m, bottomBar: b, barsOverlap: intersects(m, b), barControls, barControlsOutside, barControlOverlap };
   })()`);
-  check(`[${width}] 스크롤한 카드의 매도 입력·버튼이 고정 바에 가리지 않음`, scrollChrome.issues.length === 0 && (width > 360 ? scrollChrome.checked > 0 : scrollChrome.docksVisible === 0), JSON.stringify({ checked: scrollChrome.checked, docksVisible: scrollChrome.docksVisible, issues: scrollChrome.issues }));
+  check(`[${width}] 스크롤한 카드의 매도 입력·버튼이 고정 바에 가리지 않음`, scrollChrome.checked > 0 && scrollChrome.docksVisible > 0 && scrollChrome.issues.length === 0, JSON.stringify({ checked: scrollChrome.checked, docksVisible: scrollChrome.docksVisible, issues: scrollChrome.issues }));
   check(`[${width}] 모바일 거래 바가 하단 바에 겹치지 않음`, !scrollChrome.barsOverlap, JSON.stringify({ mobile: scrollChrome.mobileBar, bottom: scrollChrome.bottomBar }));
   check(`[${width}] 모바일 거래 바의 입력·버튼이 바 안에서 겹치지 않음`, scrollChrome.barControls.length > 0 && scrollChrome.barControlsOutside.length === 0 && scrollChrome.barControlOverlap.length === 0, JSON.stringify({ controls: scrollChrome.barControls.length, outside: scrollChrome.barControlsOutside, overlap: scrollChrome.barControlOverlap }));
 
