@@ -47,7 +47,7 @@ const STEP = `
     if (!window.__stockStat) {
       window.__stockStat = {};
       stocks.filter(s => !s.indexPower).forEach(s => {
-        window.__stockStat[s.id] = { min: Infinity, max: 0, oldFloor: 0, oldCap: 0, aboveCap: 0, samples: 0, last: 1 };
+        window.__stockStat[s.id] = { min: Infinity, max: 0, oldFloor: 0, oldCap: 0, aboveCap: 0, belowFloor: 0, samples: 0, last: 1 };
       });
     }
     for (let i = 0; i < 5; i++) {
@@ -68,6 +68,7 @@ const STEP = `
       if (Math.abs(r - ${OLD_FLOOR}) < 0.004) st.oldFloor++;
       if (Math.abs(r - ${OLD_CAP}) < 0.004) st.oldCap++;
       if (r > ${OLD_CAP} + 0.1) st.aboveCap++;
+      if (r < ${OLD_FLOOR} - 0.01) st.belowFloor++;
     });
     return 1;
   })()
@@ -78,8 +79,11 @@ function simulate(seed, seconds) {
   run('clearGame(true); state.paused=false; state.auto.enabled=false; 1');
   // 날짜는 실제 시각으로 흐르므로, 장기 시세를 보려면 하루(24시간)씩 시계를 넘깁니다.
   run('window.__day=marketDayIndex(); 1');
+  // 장중 가격도 공유 시드(날짜·빌지 시계 슬롯)로 정해지므로, 날짜를 여러 번 넘기며
+  // 각 날짜 안에서도 시계를 5초씩 진행해 장중·일일 표본을 함께 모읍니다.
   for (let t = 0; t < seconds; t += 5) {
-    if (t % 600 === 0) run('setDayClock(dayStartMs(++window.__day)+1000); 1');
+    if (t % 120 === 0) run('window.__day++; 1');
+    run(`setDayClock(dayStartMs(window.__day)+1000+(${t % 120})*5000); 1`);
     run(STEP);
   }
   return run('stocks.filter(s=>window.__stockStat[s.id]).map(s=>({id:s.id,start:s.start,price:s.price,stat:window.__stockStat[s.id]}))');
@@ -112,7 +116,7 @@ for (const seed of seeds) {
   const rows = simulate(seed, seconds);
   // 최종 가격은 예전 지지선·천장이 실제로 막고 있던 값입니다(구버전: 80%~220% 고정, 수렴 후).
   const finals = rows.map(r => r.price / r.start);
-  belowOldFloor += finals.filter(r => r < OLD_FLOOR + 0.15).length;
+  belowOldFloor += rows.reduce((a, r) => a + r.stat.belowFloor, 0);
   aboveOldCap += finals.filter(r => r > OLD_CAP).length;
   finalsCount += finals.length;
   const min = Math.min(...rows.map(r => r.stat.min));
@@ -137,7 +141,7 @@ for (const seed of seeds) {
 console.log('');
 
 // 1) 하한: 예전 코드에서는 몇 시간만 지나면 모든 종목이 -20% 지지선 위에 갇혔습니다.
-check('최종 주가가 -5% 아래에 남는 종목이 있다(하한에 갇히지 않음)', belowOldFloor > 0, `${belowOldFloor}/${finalsCount}종목 · 구간 최저 ${(allMin * 100).toFixed(1)}%`);
+check('예전 -20% 지지선 아래로 내려가는 표본이 있다(하한에 갇히지 않음)', belowOldFloor > 0, `${belowOldFloor}표본/${samples} · 구간 최저 ${(allMin * 100).toFixed(1)}%`);
 // 2) 상한: 예전 코드는 속보 충격으로 잠깐 넘어도 다음 틱에 2.2배로 되돌려졌습니다.
 check('주가가 +120% 위로도 움직이는 표본이 있다', allMax > OLD_CAP + 0.1, `+130% 초과 ${(aboveCapRate / samples * 100).toFixed(2)}% · 구간 최고 ${(allMax * 100).toFixed(1)}%`);
 // 3) 벽에 붙어 머무는 시간이 사실상 없어야 합니다.

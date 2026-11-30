@@ -1080,7 +1080,16 @@ const KST_OFFSET_MS=9*3600*1000;
 const GAME_DAY_EPOCH_MS=Date.UTC(2026,0,1)-KST_OFFSET_MS; // 2026-01-01 00:00 KST
 // 테스트·검증에서만 시계를 고정합니다(게임 화면에서는 쓰지 않습니다).
 let DAY_CLOCK_MS=null;
-function setDayClock(ms){ DAY_CLOCK_MS=(ms!=null && Number.isFinite(+ms))?+ms:null; return dayClockMs(); }
+function setDayClock(ms){
+  const before=marketDayIndex();
+  DAY_CLOCK_MS=(ms!=null && Number.isFinite(+ms))?+ms:null;
+  // 시험·점검용으로 시계를 과거로 되돌리면 공유 시세 캐시를 비웁니다.
+  // (앞으로 계산해 둔 먼 날의 값이 섞이지 않게. 앞으로 가는 경우는 그대로 둡니다.)
+  if(marketDayIndex()<before && typeof stocks!=="undefined"){
+    stocks.forEach(s=>{ s._sharedDays=null; s._sharedStart=null; });
+  }
+  return dayClockMs();
+}
 // 고정 시계가 없으면(null) 실제 시각을 씁니다. +null === 0 이라 isFinite만으로는
 // 1970년으로 떨어지므로 null 여부를 먼저 확인합니다.
 function dayClockMs(){ return (DAY_CLOCK_MS!=null && Number.isFinite(+DAY_CLOCK_MS))?+DAY_CLOCK_MS:Date.now(); }
@@ -1212,6 +1221,52 @@ function sharedDayClose(s, day){
   }
   return p;
 }
+// ── 장중에도 모두 같은 가격 ────────────────────────────────
+// 5초 틱 가격은 벽시계 슬롯과 종목 id로 고정해 계산합니다. 플레이 시간(state.marketSeconds)이
+// 달라도 같은 시각·같은 종목이면 모두 정확히 같은 가격을 봅니다.
+const SHARED_TICK_MS=5000;
+function sharedIntradaySlot(nowMs){
+  const t=Number.isFinite(+nowMs)?+nowMs:dayClockMs();
+  return Math.max(0,Math.floor(t/SHARED_TICK_MS));
+}
+// 그날 00:00 슬롯부터 지금 슬롯까지, 공유 시드로 같은 걸음들을 쌓아 만든 가격입니다.
+// 플레이 시간·이벤트와 무관하게 (날짜, 슬롯, 종목)만으로 정해져 모든 플레이어가 같습니다.
+function intraIdHash(id){
+  let h=2166136261;
+  const str=String(id||"");
+  for(let i=0;i<str.length;i++) h=Math.imul(h^str.charCodeAt(i),16777619);
+  return h|0;
+}
+// 슬롯별 공용 잔음(문자열 해시 대신 숫자 해시로 1일치 걸음을 빠르게 계산합니다).
+function intraNoiseAt(idHash, day, slot){
+  let h=(idHash ^ Math.imul(day|0,0x9E3779B1) ^ Math.imul(slot|0,0x85EBCA6B))|0;
+  h=(h+0x6D2B79F5)|0;
+  let t=Math.imul(h^(h>>>15),1|h);
+  t=(t+Math.imul(t^(t>>>7),61|t))^t;
+  return ((t^(t>>>14))>>>0)/4294967296;
+}
+function sharedIntradayPrice(s, day, slot){
+  const d=Math.max(0,Math.floor(+day||0));
+  const totalSlots=Math.max(1,Math.round(86400000/SHARED_TICK_MS));
+  const dayStartSlot=Math.floor(dayStartMs(d)/SHARED_TICK_MS);
+  const target=Math.max(0,Math.min(totalSlots,Math.floor(+slot||0)-dayStartSlot));
+  const base=sharedDayClose(s,d);
+  const vol=Math.max(.012,Math.min(.09,.018+(+s.vol||.02)*1.8));
+  const volStep=vol*.35;
+  let st=s._intra;
+  if(!st || st.day!==d || st.base!==base || st.slot>target){ st=s._intra={day:d,base,slot:0,price:base,idHash:intraIdHash(s.id)}; }
+  const idHash=st.idHash;
+  while(st.slot<target){
+    st.slot++;
+    // 오늘 종가로 천천히 돌아가려는 힘 + 작은 잡음(모두 같은 시드)
+    const gap=(base-st.price)/base;
+    const pull=Math.max(-.02,Math.min(.02,gap*.06));
+    st.price*=(1+(intraNoiseAt(idHash,d,st.slot)-.5)*volStep+pull);
+    if(st.price<base*0.7) st.price=base*0.7;
+    else if(st.price>base*1.3) st.price=base*1.3;
+  }
+  return clampDailyPrice(s, st.price);
+}
 function applySharedMarketDay(s, day, resetHist){
   const d=Math.max(0,Math.floor(+day||0));
   const prev=d>0?sharedDayClose(s,d-1):Math.max(1,+s.start||1);
@@ -1226,25 +1281,32 @@ function applySharedMarketDay(s, day, resetHist){
   if(!Array.isArray(s.hist) || resetHist) s.hist=[];
   s.hist.push(price); if(s.hist.length>240) s.hist.shift();
 }
+// 지수도 모두 같은 값이 되도록 공유 종가만 사용합니다. 공모주로 나중에 상장된 종목은
+// 플레이어마다 상장 시점이 달라 지수에서 제외합니다(가격 자체는 공유 시세를 따릅니다).
 function sharedMarketIndexAt(day){
-  const list=stocks.filter(s=>!isIndexFund(s));
+  const list=stocks.filter(s=>!isIndexFund(s) && !s.ipo);
   if(!list.length) return 1000;
   return 1000*list.reduce((a,s)=>a+sharedDayClose(s,day)/Math.max(1,+s.start||1),0)/list.length;
+}
+function sharedIndexFundPrice(s, day){
+  const idx=sharedMarketIndexAt(day);
+  return Math.max(100,Math.min(1000000,Math.round(s.start*Math.pow(idx/1000,s.indexPower)/100)*100));
+}
+function applySharedIndexFundDay(s, day){
+  const d=Math.max(0,Math.floor(+day||0));
+  const prevIdxs=d>0?sharedMarketIndexAt(d-1):1000;
+  const prevPrice=Math.max(100,Math.min(1000000,Math.round(s.start*Math.pow(prevIdxs/1000,s.indexPower)/100)*100));
+  const price=sharedIndexFundPrice(s,d);
+  s.prevClose=prevPrice; s.dayIndex=d; s.price=price; s.dayOpen=price;
+  s.dayRet=0; s.lastMove=prevPrice>0?(price-prevPrice)/prevPrice:0;
+  s.volume=0; s.foreignFlow=0; s.instFlow=0;
+  s.hist=[price];
 }
 // 새 게임·구버전 세이브를 오늘의 공유 기준가에 맞춥니다. 보유 수량·평단은 건드리지 않습니다.
 function applySharedMarketToStocks(){
   const day=marketDayIndex();
   stocks.filter(s=>!isIndexFund(s)).forEach(s=>applySharedMarketDay(s,day,true));
-  const idx=sharedMarketIndexAt(day);
-  stocks.filter(s=>isIndexFund(s)).forEach(s=>{
-    const prevIdx=day>0?sharedMarketIndexAt(day-1):1000;
-    const prevPrice=Math.max(100,Math.min(1000000,Math.round(s.start*Math.pow(prevIdx/1000,s.indexPower)/100)*100));
-    const price=Math.max(100,Math.min(1000000,Math.round(s.start*Math.pow(idx/1000,s.indexPower)/100)*100));
-    s.prevClose=prevPrice; s.dayIndex=day; s.price=price; s.dayOpen=price;
-    s.dayRet=0; s.lastMove=prevPrice>0?(price-prevPrice)/prevPrice:0;
-    s.volume=0; s.foreignFlow=0; s.instFlow=0;
-    s.hist=[price];
-  });
+  stocks.filter(s=>isIndexFund(s)).forEach(s=>applySharedIndexFundDay(s,day));
 }
 
 // 가입 금액(amount)과 별개로, 가입 당시 확정된 연이율(rate)을 함께 보관합니다.
@@ -1891,7 +1953,8 @@ function nextGradeInfo(){
 
 // ── 시장 지수 · 관심종목 ─────────────────────────────
 function marketIndex(){
-  const list=stocks.filter(s=>!isIndexFund(s));
+  // 공모주는 플레이어마다 상장 시점이 달라 지수에서 제외합니다(모두 같은 지수를 보게).
+  const list=stocks.filter(s=>!isIndexFund(s) && !s.ipo);
   if(!list.length) return 1000;
   return 1000*list.reduce((a,s)=>a+s.price/s.start,0)/list.length;
 }
@@ -3589,11 +3652,9 @@ function enterEconomyPhase(phase){
   eco.unemployment=Math.max(.015,Math.min(.15,(+eco.unemployment||.035)-phaseBias*.004+(wr(5)-.5)*.0015));
   eco.gdpGrowth=Math.max(-.06,Math.min(.08,(+eco.gdpGrowth||.02)+phaseBias*.007+(wr(6)-.5)*.003));
   if(eco.phase==="불황"){
-    stocks.forEach((s,i)=>applyShock(s,-(0.008+wr(10+i)*.020)));
     publishBreakingNews("📉 금융 위기 · 경기 침체", `경기 침체가 시작되었습니다. 물가 ${(eco.inflation*100).toFixed(1)}% · 실업률 ${(eco.unemployment*100).toFixed(1)}% · 기준금리 ${(eco.baseRate*100).toFixed(2)}%`);
     notify("economy","경제 위기",`금융 위기 · 실업률 ${(eco.unemployment*100).toFixed(1)}%`);
   } else if(eco.phase==="호황"){
-    stocks.forEach((s,i)=>applyShock(s,0.008+wr(40+i)*.020));
     publishBreakingNews("🚀 경기 호황", `소비와 투자가 살아납니다. 물가 ${(eco.inflation*100).toFixed(1)}% · 실업률 ${(eco.unemployment*100).toFixed(1)}% · 성장률 ${(eco.gdpGrowth*100).toFixed(1)}%`);
     notify("economy","경기 호황",`성장률 ${(eco.gdpGrowth*100).toFixed(1)}% · 기준금리 ${(eco.baseRate*100).toFixed(2)}%`);
   } else {
@@ -3670,7 +3731,6 @@ function tickAlt(){
   if(state.marketSeconds%180===0 && worldTickRand("sector",1)<.5){
     const sector=["AI","반도체","배터리","우주","디지털 자산"][Math.floor(worldTickRand("sector",2)*5)];
     const up=worldTickRand("sector",3)<.5;
-    stocks.filter(s=>s.theme.includes(sector)).forEach((s,i)=>applyShock(s,(up?1:-1)*(.01+worldTickRand("sector",10+i)*.03)));
     publishBreakingNews("📈 산업 뉴스", `${sector} 업종에 ${up?"매수세":"차익 실현"}가 몰리고 있습니다.`);
   }
   const gi=gradeIndex(currentGrade());
@@ -5089,13 +5149,8 @@ function repayLoanFull(){
 }
 
 // ── 배당·실적 발표 ───────────────────────────────
-function applyShock(s, move){
-  // 장중 충격도 전일 종가 기준 -30%~+50%와 장기 가격 범위 안에서만 움직입니다.
-  const before=s.price;
-  s.price = clampDailyPrice(s, s.price * (1 + move));
-  s.lastMove = before>0?(s.price-before)/before:0;
-}
-
+// 장중 가격은 모든 플레이어가 같은 공유 시세를 쓰므로, 실적·공시·경제 이벤트는
+// 뉴스와 기록으로만 남기고 가격을 직접 바꾸지 않습니다(가격은 다음 5초 틱에서 공유 값).
 // 배당 재투자(DRIP): 배당이 나온 계좌 그대로, 같은 종목을 수수료 없이 다시 삽니다.
 // 남는 금액(1주 미만)은 현금으로.
 function reinvestDividend(s, amountNative, account){
@@ -5185,9 +5240,8 @@ function earningsSurprise(target){
   const beat=score>=0;
   s.revenue=revenue; s.opProfit=opProfit;
   const move=Math.max(-.15,Math.min(.15,score*.7+(beat?.005:-.005)));
-  applyShock(s, move);
-  publishBreakingNews("📊 실적 발표", `${s.name} ${beat?"어닝 서프라이즈":"어닝 쇼크"}! 매출 ${won(revenue)} (${pct(revGrowth)}) · 영업이익 ${won(opProfit)} (${pct(opGrowth)}) · 주가 ${pct(move)}`);
-  notify("earnings","실적 발표",`${s.name} ${beat?"서프라이즈":"쇼크"} · 주가 ${pct(move)}`);
+  publishBreakingNews("📊 실적 발표", `${s.name} ${beat?"어닝 서프라이즈":"어닝 쇼크"}! 매출 ${won(revenue)} (${pct(revGrowth)}) · 영업이익 ${won(opProfit)} (${pct(opGrowth)}) · 주가 영향 예상 ${pct(move)}`);
+  notify("earnings","실적 발표",`${s.name} ${beat?"서프라이즈":"쇼크"} · 주가 영향 예상 ${pct(move)}`);
   return {stockId:s.id,name:s.name,revenue,opProfit,beat,move,at:state.marketSeconds};
 }
 
@@ -5500,12 +5554,11 @@ function publishDisclosure(target){
   if(!pool.length) return null;
   const s=target&&target.id?target:pool[Math.floor(state.marketSeconds/90)%pool.length];
   const d=DISCLOSURE_TYPES[Math.floor(state.marketSeconds/90)%DISCLOSURE_TYPES.length];
-  applyShock(s,d.move);
   const item={at:state.marketSeconds,stockId:s.id,name:s.name,title:d.title,text:d.text,move:d.move};
   state.disclosures.unshift(item);
   state.disclosures=state.disclosures.slice(0,12);
-  addLog(`📑 공시: ${s.name} · ${d.title} (${pct(d.move)})`);
-  publishBreakingNews("📑 기업 공시",`${s.name} · ${d.title} · 주가 ${pct(d.move)}`);
+  addLog(`📑 공시: ${s.name} · ${d.title} (주가 영향 예상 ${pct(d.move)})`);
+  publishBreakingNews("📑 기업 공시",`${s.name} · ${d.title} · 주가 영향 예상 ${pct(d.move)}`);
   notify("news","기업 공시",`${s.name} · ${d.title}`);
   return item;
 }
@@ -5519,7 +5572,7 @@ function calendarPanelHtml(){
     const left=Math.max(0,e.at-state.marketSeconds);
     return `<div class="calendar-row"><b>${escHtml(s.name)}</b><span>${s.theme}</span><span class="pill">${clockText(realSeconds(left))}</span></div>`;
   }).join("")||`<div class="muted-sm">예정된 실적 발표가 없습니다.</div>`;
-  const ds=(state.disclosures||[]).slice(0,5).map(d=>`<div class="disclosure"><b>${escHtml(d.name)}</b> · ${escHtml(d.title)}<small>${escHtml(d.text)} · 주가 ${pct(d.move)}</small></div>`).join("")||`<div class="muted-sm">최근 공시가 없습니다.</div>`;
+  const ds=(state.disclosures||[]).slice(0,5).map(d=>`<div class="disclosure"><b>${escHtml(d.name)}</b> · ${escHtml(d.title)}<small>${escHtml(d.text)} · 주가 영향 예상 ${pct(d.move)}</small></div>`).join("")||`<div class="muted-sm">최근 공시가 없습니다.</div>`;
   return `<div class="two-col"><div class="panel"><div class="section-head"><h3>실적 캘린더</h3><span class="pill">${cal.length}개 예정</span></div>${rows}</div><div class="panel"><div class="section-head"><h3>기업 공시</h3><span class="pill">최근 ${Math.min(5,(state.disclosures||[]).length)}건</span></div>${ds}</div></div>`;
 }
 
@@ -10269,21 +10322,12 @@ function tickSeconds() {
 
 // 하루가 지나면 어제 종가에 그날의 일일 변동률을 적용합니다(복리).
 // 날짜별 변동률은 전역 시드로 고정되어 모든 플레이어가 같은 날 같은 값을 봅니다.
+// 날짜가 바뀌면 각자 가격에 변동률만 더하지 않고, 그날의 공유 종가(sharedDayClose)로
+// 맞춥니다. 그래야 오래 플레이한 사람과 새로 시작한 사람의 가격이 다시 같아집니다.
+// 보유 수량·평단은 이 함수에서 건드리지 않습니다.
 function rollStockToDay(s, day){
-  const prev=(+s.price>0)?+s.price:(+s.start>0?s.start:1);
-  s.prevClose=prev;
-  s.dayIndex=day;
-  s.volume=0; s.foreignFlow=0; s.instFlow=0;
-  if(!isIndexFund(s)){
-    const marketR=dailyMarketReturn(day);
-    s.dayRet=Math.max(-MAX_DAILY_LOSS,Math.min(MAX_DAILY_GAIN,dailyStockReturn(s, marketR, day)));
-    s.price=clampDailyPrice(s, prev*(1+s.dayRet));
-    s.dayRet=prev>0?(s.price-prev)/prev:0;
-  }
-  s.dayOpen=s.price;
-  s.lastMove=prev>0?(s.price-prev)/prev:0;
-  if(!Array.isArray(s.hist)) s.hist=[];
-  s.hist.push(s.price); if(s.hist.length>240) s.hist.shift();
+  if(isIndexFund(s)) applySharedIndexFundDay(s, day);
+  else applySharedMarketDay(s, day, false);
 }
 // 자리를 비운 동안 지난 날짜를 하루씩 반영합니다(최대 120일).
 function catchUpStockDays(s, dayIndex){
@@ -10293,58 +10337,50 @@ function catchUpStockDays(s, dayIndex){
   for(let d=from+1; d<=dayIndex; d++) rollStockToDay(s, d);
   return true;
 }
+function applyIndexFundIntraday(dayIndex){
+  stocks.filter(s=>isIndexFund(s)).forEach(s=>{
+    if(+s.dayIndex!==dayIndex) return;
+    const old=s.price;
+    const idx=marketIndex();
+    const mult=Math.pow(idx/1000,s.indexPower);
+    s.price=clampDailyPrice(s, Math.max(100,Math.min(1000000,Math.round(s.start*mult/100)*100)));
+    s.dayRet=0;
+    s.lastMove=old>0?(s.price-old)/old:0;
+    s.hist.push(s.price); if(s.hist.length>240) s.hist.shift();
+  });
+}
 function tickMarket(){
   state.tick++;
   // 날짜는 실제 시각으로 정해지므로, 접속하지 않은 동안 지난 날짜도 첫 틱에서 한 번에 반영합니다.
   const dayIndex=marketDayIndex();
+  const slot=sharedIntradaySlot();
   let dayRolled=false;
   stocks.forEach(s=>{
     const old=s.price;
     if(!Number.isFinite(+s.dayIndex) || +s.dayIndex!==dayIndex){
-      if(catchUpStockDays(s, dayIndex)){
-        dayRolled=true;
-        if(isIndexFund(s)) return; // ETF는 다음 틱에 지수를 따라 다시 계산합니다.
-        return;
-      }
+      // 날짜가 바뀌었으면 각자 가격이 아니라 그날의 공유 종가로 맞춥니다.
+      // (자정 직후에는 아래 장중 계산의 경과 슬롯이 0이라 그대로 공유 종가입니다.)
+      if(catchUpStockDays(s, dayIndex)) dayRolled=true;
     }
-
-    if(isIndexFund(s)){
-      // 지수 ETF는 랜덤워크 대신 시장 지수를 추종합니다(2X는 제곱, 인버스는 역수).
-      const idx=marketIndex();
-      const mult=Math.pow(idx/1000,s.indexPower);
-      s.price=clampDailyPrice(s, Math.max(100,Math.min(1000000,Math.round(s.start*mult/100)*100)));
-      s.dayRet=0;
-    } else {
-      // 장중: 오늘 시가로 되돌아가려는 힘 + 작은 잡음 + 대형 이벤트 온도
-      // 저가주에서도 가격이 튀지 않도록 되돌림과 한 틱 변동 폭을 제한합니다.
-      const noise=(worldTickRand("intra",s.id)-.5)*s.vol*.35;
-      const gap=(s.dayOpen-s.price)/Math.max(1,s.dayOpen);
-      const pull=Math.max(-.02,Math.min(.02,gap*.06));
-      let bias=0;
-      // 이벤트 편향은 상승/하락을 같은 크기로 맞춥니다. 하락 쪽만 크면 장기적으로
-      // 시장 전체가 조용히 하락해(모두가 손해) 투자할 재미가 사라집니다.
-      if(state.currentEvent==="AI_BOOM"){ bias+=.0012; if(s.theme.includes("AI")||s.theme.includes("반도체")) bias+=.0028; }
-      if(state.currentEvent==="SEMI_STRONG"){ bias+=.0010; if(s.theme.includes("반도체")) bias+=.0024; }
-      if(state.currentEvent==="MARKET_CRASH") bias-=.0012;
-      if(state.currentEvent==="BUBBLE_SHOCK") bias-=.0006;
-      // 일중 거래량과 외국인·기관 순매수. 순매수 강도는 다음 틱 가격에 완만하게 반영됩니다.
-      // 시드 기반 노이즈를 써서 수급 계산이 시장 가격의 난수 흐름을 소비하지 않게 합니다.
+    if(!isIndexFund(s)){
+      // 장중 가격도 모두 같도록 그날의 공유 종가 ± 공유 5초 슬롯 잡음만 사용합니다.
+      // 플레이어별 이벤트·플레이 시간은 가격에 반영하지 않습니다.
+      s.dayOpen=sharedDayClose(s, dayIndex);
+      s.price=sharedIntradayPrice(s, dayIndex, slot);
+      // 일중 거래량과 외국인·기관 순매수(표시용). 가격에는 영향을 주지 않습니다.
       let hash=2166136261;
-      const key=s.id+"|"+state.tick;
+      const key=s.id+"|"+slot;
       for(let hi=0;hi<key.length;hi++){ hash^=key.charCodeAt(hi); hash=Math.imul(hash,16777619); }
       const n1=((hash>>>0)%1000)/1000, n2=((Math.imul(hash,31)>>>0)%1000)/1000, n3=((Math.imul(hash,97)>>>0)%1000)/1000;
       const turnover=Math.max(1,Math.round((Math.max(1,s.revenue)/Math.max(1,stockPriceKRW(s)))*0.00055*(0.55+n1)));
-      const foreignNet=Math.round(turnover*((n2-.5)*0.9));
-      const instNet=Math.round(turnover*((n3-.5)*0.8));
-      s.volume+=turnover; s.foreignFlow+=foreignNet; s.instFlow+=instNet;
-      bias+=Math.max(-.0018,Math.min(.0018,(foreignNet+instNet)/Math.max(1,turnover)*.0022));
-      const step=Math.max(-.25,Math.min(.25,noise+pull+bias));
-      s.price=clampDailyPrice(s, s.price*(1+step));
+      s.volume+=turnover; s.foreignFlow+=Math.round(turnover*((n2-.5)*0.9)); s.instFlow+=Math.round(turnover*((n3-.5)*0.8));
     }
-    s.lastMove=(s.price-old)/old;
+    s.lastMove=old>0?(s.price-old)/old:0;
     s.hist.push(s.price);
     if(s.hist.length > 240) s.hist.shift();
   });
+  // 지수 ETF는 이번 틱에 갱신된 공유 장중 가격으로 계산한 지수를 따라갑니다.
+  applyIndexFundIntraday(dayIndex);
   if(dayRolled) ensureDailyBreadth(dayIndex);
   checkShortMargins();
   checkDebtStress();
@@ -10404,22 +10440,8 @@ function marketEventsAndNews() {
     
     publishBreakingNews("🌟 대형 경제 기류 발생", evText);
 
-    // 속보 내용이 실제 가격에 반영되도록 관련 종목에 즉시 충격을 줍니다.
+    // 가격은 모든 플레이어가 같은 공유 시세를 쓰므로, 이벤트는 뉴스·환율로만 반영합니다.
     if(!state.currentEvent) return;
-    if(state.currentEvent === "SEMI_STRONG"){
-      stocks.filter(s=>s.theme.includes("반도체")).forEach((s,i)=>applyShock(s, 0.02+wr(10+i)*0.03));
-    }
-    if(state.currentEvent === "AI_BOOM"){
-      // 호황은 시장 전체를 조금씩 올리고, AI·반도체 테마는 더 크게 올립니다.
-      stocks.forEach((s,i)=>applyShock(s, 0.01+wr(20+i)*0.01));
-      stocks.filter(s=>s.theme.includes("AI")||s.theme.includes("반도체")).forEach((s,i)=>applyShock(s, 0.02+wr(40+i)*0.03));
-    }
-    if(state.currentEvent === "MARKET_CRASH"){
-      stocks.forEach((s,i)=>applyShock(s, -(0.02+wr(60+i)*0.03)));
-    }
-    if(state.currentEvent === "BUBBLE_SHOCK"){
-      stocks.forEach((s,i)=>applyShock(s, -(0.015+wr(80+i)*0.025)));
-    }
     if(state.currentEvent === "FX_SURGE"){
       fx.usd = Math.round(fx.usd * 1.03);
     }
@@ -10436,10 +10458,6 @@ function marketEventsAndNews() {
   if(!s) return;
   let up=dayChangePct(s)>=0;
   let reasons=up?["공격적인 분기 실적 기대감이 커지며","해외 기관들의 대규모 순매수세가 포착되며","신규 특허 취득 및 상용화 파트너십 소식에","장기 공급 계약 모멘텀이 시장에서 조명받으며"]:["고점 돌파 실패에 따른 실망 매물이 가중되며","단기 변동성 오버슈팅에 의한 매도세 유출로","일부 루머성 악재 지적에 거래 심리가 냉각되며","해외 거시 리스크 부담이 반영되며"];
-  // 속보 내용이 실제 가격에도 반영되도록 같은 방향으로 소폭 충격을 가합니다.
-  // 매번(7초마다) 큰 충격을 주면 변동성 때문에 장기 수익률이 계속 깎이므로(변동성 손실),
-  // 가끔·작게만 반영합니다.
-  if(wr(102) < 0.35) applyShock(s, (up?1:-1) * (0.002 + wr(100)*0.006));
   let text=`${s.name} (${s.ticker}) 측은 ${reasons[Math.floor(wr(101)*reasons.length)]} 전일 대비 ${pct(dayChangePct(s))} ${up?"상승":"하락"} 흐름을 연출 중입니다.`;
   publishBreakingNews("시황 속보", text);
 }

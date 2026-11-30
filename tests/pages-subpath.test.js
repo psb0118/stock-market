@@ -118,10 +118,23 @@ function pathname(page) {
   return page.evaluate(() => location.pathname);
 }
 
-async function readMarket(launch, origin, route) {
+async function readMarket(launch, origin, route, ticks) {
   const browser = await launch();
   try {
     const { page, errors } = await openPage(browser, origin, route);
+    // 플레이 시간이 다른 사용자를 흉내내 장중 가격을 여러 틱 진행합니다.
+    // 같은 순간을 비교하기 위해 오늘의 고정 슬롯을 쓰게 합니다(두 브라우저 동일).
+    if (ticks) {
+      await page.evaluate(n => {
+        sharedIntradaySlot = () => Math.floor(dayStartMs(marketDayIndex()) / SHARED_TICK_MS) + 500;
+        // 새 공모주가 생기면 종목 목록 자체가 달라지므로 이 비교에서는 막습니다.
+        tickIPO = () => {};
+        for (let i = 0; i < n; i++) {
+          state.marketSeconds++;
+          if (state.marketSeconds % 5 === 0) tickMarket();
+        }
+      }, ticks);
+    }
     const market = await page.evaluate(() => ({
       domestic: stocks.filter(s => s.group === 'domestic').map(s => `${s.id}:${s.price}`).join('|'),
       foreign: stocks.filter(s => s.group === 'foreign').map(s => `${s.id}:${s.price}`).join('|'),
@@ -206,11 +219,11 @@ async function readMarket(launch, origin, route) {
 
     // ── 5. 모두에게 같은 하루 시세 ───────────────────────────
     {
-      const a = await readMarket(launch, origin, '');
-      const b = await readMarket(launch, origin, 'dashboard');
+      const a = await readMarket(launch, origin, '', 25);
+      const b = await readMarket(launch, origin, 'dashboard', 125);
       check('서로 다른 브라우저가 같은 날짜·같은 하루 시세를 본다', a.market.day === b.market.day && a.market.daily === b.market.daily, `${a.market.day}/${a.market.daily} vs ${b.market.day}/${b.market.daily}`);
-      check('모든 플레이어에게 같은 국내 주식 가격이 적용된다', a.market.domestic === b.market.domestic && a.market.domestic.length > 0);
-      check('모든 플레이어에게 같은 해외 주식 가격이 적용된다', a.market.foreign === b.market.foreign && a.market.foreign.length > 0);
+      check('같은 시각 슬롯이면 플레이 시간과 무관하게 국내 주식 가격이 같음', a.market.domestic === b.market.domestic && a.market.domestic.length > 0);
+      check('같은 시각 슬롯이면 플레이 시간과 무관하게 해외 주식 가격이 같음', a.market.foreign === b.market.foreign && a.market.foreign.length > 0);
     }
   } catch (e) {
     fail++;

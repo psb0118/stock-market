@@ -81,11 +81,15 @@ function runSimulation(options = {}) {
   const { run } = createContext(seed);
   setupPortfolio(run);
   if (mode === 'deposit') setupDeposit(run);
+  // 장중 가격은 공유 벽시계 슬롯으로 정해지므로, 같은 결과를 재현하려면
+  // 시뮬레이션도 게임 시간과 함께 시계를 고정 시점부터 흘려야 합니다.
+  run('setDayClock(dayStartMs(0)+3600*1000); 1');
 
   const started = Date.now();
   const marks = {};
   let max = 0;
   for (let i = 0; i < seconds; i++) {
+    run('setDayClock(dayClockMs()+1000); 1');
     run('tickSeconds(); 1');
     const sec = run('state.marketSeconds');
     if (sec % 15 === 0) run('tickAlt(); 1');

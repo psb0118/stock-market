@@ -86,8 +86,8 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   check('하루 상한 +50%·하한 -30%', g.run('MAX_DAILY_GAIN') === 0.50 && g.run('MAX_DAILY_LOSS') === 0.30);
   const strict = g.run(`(()=>{ const s={group:"domestic",prevClose:15,price:15,start:15}; return [clampDailyPrice(s,100),clampDailyPrice(s,0.01)]; })()`);
   check('호가 단위와 무관하게 +50%·-30%를 넘지 않음', strict[0] <= 22.5 && strict[1] >= 10.5, strict.join('/'));
-  g.run(`{ const s=stocks[${DOMESTIC}]; s.price=100000; s.prevClose=100000; applyShock(s,.9); window.__up=s.price; applyShock(s,-.9); window.__down=s.price; } 1`);
-  check('장중 충격도 상한·하한을 지킴', g.run('window.__up') <= 150000 && g.run('window.__down') >= 70000, `${g.run('window.__up')}/${g.run('window.__down')}`);
+  g.run(`{ const s=stocks[${DOMESTIC}]; s.price=100000; s.prevClose=100000; window.__up=clampDailyPrice(s,90000); window.__down=clampDailyPrice(s,-90000); } 1`);
+  check('장중 가격도 상한·하한을 지킴', g.run('window.__up') <= 150000 && g.run('window.__down') >= 70000, `${g.run('window.__up')}/${g.run('window.__down')}`);
   const fxLimit = g.run(`(()=>{ const s={group:"foreign",prevClose:.5,price:.5,start:.5}; return [clampDailyPrice(s,10),clampDailyPrice(s,.001)]; })()`);
   check('해외 주식도 센트 단위로 -30%~+50% 제한', fxLimit[0] <= .75 && fxLimit[1] >= .35, fxLimit.join('/'));
 }
@@ -120,6 +120,34 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   for (let i = 0; i < 40; i++) g.run('state.marketSeconds++; tickMarket(); 1');
   const r = g.run(`{ const s=stocks[${DOMESTIC}]; s.price/s.dayOpen; }`);
   check('장중 등락은 시가 대비 ±15% 이내', r > 0.85 && r < 1.15, r.toFixed(4));
+}
+
+// ── 장중 가격도 모든 플레이어에게 같음 ───────────────
+{
+  const a = createGame(71), b = createGame(72);
+  const setup = 'dailyMarketReturn=()=>0; dailyStockReturn=()=>0; setDayClock(dayStartMs(3)+1000); tickMarket(); 1';
+  a.run(setup); b.run(setup);
+  // 플레이 시간이 다른 두 사람(2분 vs 9분)을 흉내냅니다.
+  a.run('for(let i=0;i<24;i++){state.marketSeconds++; tickMarket();} 1');
+  b.run('for(let i=0;i<108;i++){state.marketSeconds++; tickMarket();} 1');
+  const prices = 'JSON.stringify(stocks.map(s=>[s.id,s.price,s.dayRet]))';
+  check('플레이 시간이 달라도 장중 가격·오늘 변동률이 같음', a.run(prices) === b.run(prices));
+
+  // 한쪽 가격을 엉뚱하게 바꿔도 날짜가 바뀌면 공유 종가로 다시 맞춰집니다.
+  a.run("const s=stock('future_ai'); s.own=10; s.avgBuy=12345; stocks[0].price=12345; 1");
+  a.run('setDayClock(dayStartMs(4)+1000); tickMarket(); 1');
+  b.run('setDayClock(dayStartMs(4)+1000); tickMarket(); 1');
+  const snap = 'JSON.stringify(stocks.map(s=>[s.id,s.price,s.prevClose]))';
+  const snapA = a.run(snap);
+  check('날짜가 바뀌면 모두 공유 종가로 맞춰짐', snapA === b.run(snap));
+  const shared = a.run(`JSON.stringify(stocks.filter(s=>!isIndexFund(s)&&!s.ipo).map(s=>[s.id,sharedDayClose(s,marketDayIndex())]))`);
+  const own = a.run(`JSON.stringify(stocks.filter(s=>!isIndexFund(s)&&!s.ipo).map(s=>[s.id,s.price]))`);
+  check('스냅 가격이 그날의 공유 종가와 같음', shared === own, shared.slice(0, 60));
+  check('스냅해도 보유 수량·평단은 유지', a.run("stock('future_ai').own===10 && stock('future_ai').avgBuy===12345"));
+
+  const slots = a.run(`(()=>{ const s=stocks.find(x=>!isIndexFund(x)); const day=marketDayIndex(); const start=Math.floor(dayStartMs(day)/SHARED_TICK_MS); const vals=[]; for(let k=0;k<30;k++) vals.push(sharedIntradayPrice(s,day,start+1000+k)); return {same:vals[0]===sharedIntradayPrice(s,day,start+1000), distinct:new Set(vals).size}; })()`);
+  check('같은 시각 슬롯이면 항상 같은 장중 가격', slots.same === true);
+  check('장중 가격은 슬롯에 따라 움직임', slots.distinct > 1, slots.distinct);
 }
 
 // ── 하한·상한 없이 복리 하락/상승 ─────────────

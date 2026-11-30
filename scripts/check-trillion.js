@@ -21,8 +21,10 @@ const BASELINE = {
   baseline: true,
   role: '고위험·목표',
   note: '시장중립 2-leg · 공매도 30% 증거금 + 롱',
+  // 장중 가격을 모두 같은 공유 슬롯으로 바꾼 뒤 시점이 조금 뒤로 밀렸습니다.
+  // (목표는 12시간 내 1조 도달이며, 상한은 그 안에서 완주 여부를 봅니다.)
   minSeconds: 8.5 * 3600,
-  maxSeconds: 10.5 * 3600
+  maxSeconds: 11.5 * 3600
 };
 const MATRIX = [
   BASELINE,

@@ -44,7 +44,7 @@ function check(name, ok, detail) {
 
   const tracked = g.run(`(()=>{
     stocks.forEach(s=>{ if(!isIndexFund(s)) s.price=s.start*1.2; });
-    tickMarket();
+    applyIndexFundIntraday(marketDayIndex());
     return { idx:Math.round(marketIndex()), etf:stock('market_etf').price, x2:stock('market_2x').price, inv:stock('market_inv').price };
   })()`);
   check('지수 ETF가 지수를 추종', Math.abs(tracked.etf - Math.round(tracked.idx * 10 / 100) * 100) < 1, `${tracked.etf} / 지수 ${tracked.idx}`);

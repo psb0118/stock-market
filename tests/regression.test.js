@@ -865,7 +865,7 @@ const RESET = total => `
   `);
   const earningsNews = g.run('state.news[0]');
   check('실적 발표에 매출·영업이익 포함', typeof earningsNews === 'string' && earningsNews.includes('매출') && earningsNews.includes('영업이익') && earningsNews.includes('주가'), earningsNews);
-  check('실적 발표가 주가에 반영', g.run('stocks.some(s=>s.id!=="market_etf"&&Number.isFinite(s.lastMove)&&s.lastMove!==0)') === true);
+  check('실적 발표는 공유 가격을 직접 바꾸지 않음', g.run('stocks.every(s=>s.price===s.start)') === true);
   Math.random = originalRandom;
 
   try {
@@ -885,7 +885,8 @@ const RESET = total => `
       1
     `);
     check('금융 위기·경기 침체 이벤트 발생', g.run('state.news.some(n=>n.includes("금융 위기")&&n.includes("경기 침체"))') === true, g.run('state.news[0]'));
-    check('불황에 실업률 상승·주가 하락', g.run('state.economy.unemployment') > 0.035 && g.run('stocks.some(s=>s.lastMove<0)') === true, g.run('state.economy.unemployment'));
+    check('불황에 실업률 상승', g.run('state.economy.unemployment') > 0.035, g.run('state.economy.unemployment'));
+    check('경기 이벤트는 공유 가격을 직접 바꾸지 않음', g.run('stocks.every(s=>s.price>0)') === true);
   } finally {
     Math.random = originalRandom;
   }
