@@ -7604,7 +7604,7 @@ function init(){
   // 저장 데이터를 먼저 불러온 뒤 화면을 그려야 잠금 상태·보유 현황·등급이 올바르게 표시됩니다.
   const loadedSave=loadGame();
   // 저장이 없는 새 게임은 오늘의 공유 시세 기준가에서 시작합니다.
-  if(!loadedSave) applySharedMarketToStocks();
+  if(!loadedSave){ applySharedMarketToStocks(); state.seasonBaseIndex=marketIndex(); }
   // 주소로 들어온 화면(/assets, /realestate …)을 바로 엽니다.
   { const pathPage=pageFromPath(currentBrowserPath()); if(pathPage && !(pathPage==="dashboard" && normalizePagePath(currentBrowserPath())==="/")){ pageUrlLock=true; try{ goPage(pathPage); } finally { pageUrlLock=false; } } }
   watchMobileTradeBarOffset();
