@@ -146,6 +146,20 @@ function check(name, ok, detail) {
   g.run(`document.getElementById('company-rename').value='새이름'; updateCompanyName(); 1`);
   check('기업명 수정', g.run('state.company.name') === '새이름', g.run('state.company.name'));
 
+  const preview = g.run(`(()=>{
+    companyPage();
+    return {plan:companyIpoPlan(state.company), html:document.getElementById('company').innerHTML};
+  })()`);
+  check('상장 미리보기 계산', preview.plan.salePct === 30 && preview.plan.ownPct === 70 &&
+    preview.plan.raised === Math.round(preview.plan.shares * preview.plan.salePct / 100 * preview.plan.ipoPrice) &&
+    preview.plan.fee === Math.max(5000000, Math.round(preview.plan.valuation * 0.02)) &&
+    preview.plan.stakeValue === Math.round(preview.plan.valuation * preview.plan.ownPct / 100) &&
+    preview.plan.netChange === Math.round(preview.plan.raised - preview.plan.fee + preview.plan.stakeValue - preview.plan.valuation),
+    JSON.stringify(preview.plan));
+  check('상장 버튼 전에 조달금·수수료·지분 가치·순자산 변화 표시',
+    ['상장 미리보기', '공모 조달금', '상장 수수료', '상장 후 내 지분 가치', '순자산 변화'].every(t => preview.html.includes(t)) &&
+    preview.html.indexOf('상장 미리보기') < preview.html.indexOf('기업 상장(IPO)'), preview.html.length);
+
   const listed = g.run(`(()=>{
     const before=state.cash; listCompany(); const c=state.company;
     return { listed:!!c.listed, ipo:c.listed&&c.listed.ipoPrice, own:c.listed&&c.listed.ownPct, cash:Math.round(state.cash-before), value:Math.round(companyValue()) };
@@ -171,6 +185,49 @@ function check(name, ok, detail) {
 
   const deleted = g.run(`(()=>{ const before=state.cash; deleteCompany(); return { company:state.company, cash:Math.round(state.cash-before) }; })()`);
   check('기업 삭제는 보상 없이 삭제', deleted.company === null && Math.abs(deleted.cash) < 1, deleted.cash);
+}
+
+// ── 상장 기업 지분 전량 매각 · 0% 유지비 방지 ──────────────
+{
+  const g = createGame(16);
+  g.run(`state.cash=3000000000; document.getElementById('company-name').value='매각기업'; foundCompany(); expandCompany(); listCompany(); acquireRival('r1'); 1`);
+  const sold = g.run(`(()=>{
+    const c=state.company, own=c.listed.ownPct, before=state.cash;
+    sellCompanyShares(own);
+    return {own, company:state.company, cash:Math.round(state.cash-before), parts:autoIncomeParts().map(p=>p.label)};
+  })()`);
+  check('마지막 지분을 모두 팔면 기업 경영에서 빠짐', sold.own === 70 && sold.company === null && sold.cash > 0 && !sold.parts.includes('기업 유지비'), JSON.stringify(sold));
+
+  const legacy = g.run(`(()=>{
+    state.company={name:'제로지분',level:1,valuation:100000000,book:100000000,revenue:0,profit:0,payout:0,upkeep:45000,risk:0,listed:{shares:100000,ipoPrice:1000,price:1000,ownPct:0},acquired:{r1:true}};
+    state.cash=10000000; state.marketSeconds=30; state.estate={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}}; state.bonds={qty:0,avg:0}; state.loan=0;
+    products.forEach(p=>{p.amount=0;p.rate=0;p.bank=null;p.startedAt=null;p.matured=false;});
+    state.rewardedGrade=99; state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true])); state.achievements=Object.fromEntries(ACHIEVEMENTS.map(a=>[a.id,true]));
+    state.autoIncome={mode:'auto',pending:0,detail:{},skipped:0};
+    const before=state.cash; tickAlt(); return {company:!!state.company, cash:state.cash, before};
+  })()`);
+  check('0% 지분 기업은 유지비를 차감하지 않음', legacy.company === true && Math.abs(legacy.cash-legacy.before) < 1, JSON.stringify(legacy));
+
+  const legacyOffline = g.run(`(()=>{
+    state.cash=0; state.marketSeconds=0;
+    const rep=offlineSettle(600,{idxBefore:marketIndex(),fxBefore:fx.usd,heldBefore:{}});
+    return {pay:rep.companyPay,upkeep:rep.upkeep};
+  })()`);
+  check('0% 지분 기업은 오프라인 유지비도 0', legacyOffline.pay === 0 && legacyOffline.upkeep === 0, JSON.stringify(legacyOffline));
+
+  const reloaded = g.run(`(()=>{ saveGame(); state.company=null; loadGame(); return state.company; })()`);
+  check('0% 지분 기업은 저장·복원 시 정리', reloaded === null, reloaded);
+
+  const listedOffline = g.run(`(()=>{
+    state.company={name:'상장기업',level:2,valuation:130000000,book:130000000,revenue:4000000,profit:1200000,payout:.3,upkeep:45000,risk:0,listed:{shares:100000,ipoPrice:1300,price:1300,ownPct:70},acquired:{r1:true}};
+    state.cash=0; state.marketSeconds=0; state.estate={}; state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}}; state.bonds={qty:0,avg:0}; state.loan=0;
+    products.forEach(p=>{p.amount=0;p.rate=0;p.bank=null;p.startedAt=null;p.matured=false;});
+    state.rewardedGrade=99; state.special=Object.fromEntries(SPECIAL_MISSIONS.map(m=>[m.id,true])); state.achievements=Object.fromEntries(ACHIEVEMENTS.map(a=>[a.id,true]));
+    state.autoIncome={mode:'auto',pending:0,detail:{},skipped:0};
+    const rep=offlineSettle(600,{idxBefore:marketIndex(),fxBefore:fx.usd,heldBefore:{}});
+    return {pay:rep.companyPay,upkeep:rep.upkeep,expectedPay:Math.round(1200000*.3*600/30*.7),expectedUpkeep:45000*20};
+  })()`);
+  check('상장 기업 오프라인 배당은 내 지분만큼만', listedOffline.pay === listedOffline.expectedPay && listedOffline.upkeep === listedOffline.expectedUpkeep, JSON.stringify(listedOffline));
 }
 
 // ── 노동 난이도 ─────────────────────────────────

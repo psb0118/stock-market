@@ -1570,10 +1570,10 @@ function autoIncomeParts(){
   if((+b.qty||0)>0) parts.push({label:"채권 이자",per15:(+b.qty||0)*BOND.face*BOND.coupon*0.015,every:15});
   const c=state.company;
   if(c){
-    const own=c.listed?Math.max(0,Math.min(100,+c.listed.ownPct||0))/100:1;
+    const own=companyOwnPct(c);
     const pay=Math.max(0,+c.profit||0)*(c.payout==null?.3:c.payout)*rebirthBonus("company",.04)*own;
     if(pay>0) parts.push({label:"기업 배당",per15:pay/2,every:30});
-    if((+c.upkeep||0)>0) parts.push({label:"기업 유지비",per15:-(+c.upkeep||0)/2,every:30});
+    if(own>0 && (+c.upkeep||0)>0) parts.push({label:"기업 유지비",per15:-(+c.upkeep||0)/2,every:30});
   }
   const rentBonus=rebirthBonus("estate",.04);
   let rent=0, upkeep=0;
@@ -1781,11 +1781,15 @@ function estateRentIncome(e, qty, price, rentBonus, expected){
 function estateValue(){ return ESTATES.reduce((a,e)=>a + (state.estate&&state.estate[e.id]?state.estate[e.id].qty:0)*estatePrice(e.id),0); }
 function metalPrice(id){ const d=METALS.find(x=>x.id===id); return (state.altPrices && Number.isFinite(state.altPrices[id])) ? state.altPrices[id] : (d?d.price:0); }
 function metalValue(){ return METALS.reduce((a,m)=>a + ((state.metals&&state.metals[m.id]?state.metals[m.id].qty:0)||0)*metalPrice(m.id),0); }
+function companyOwnPct(c=state.company){
+  if(!c) return 0;
+  if(!c.listed) return 1;
+  return Math.max(0,Math.min(100,+c.listed.ownPct||0))/100;
+}
 function companyValue(){
   const c=state.company; if(!c) return 0;
   // 상장해 지분을 팔았으면 내가 가진 지분만큼만 내 자산입니다.
-  const own=c.listed?Math.max(0,Math.min(100,+c.listed.ownPct||0))/100:1;
-  return Math.max(0,+c.valuation||0)*own;
+  return Math.max(0,+c.valuation||0)*companyOwnPct(c);
 }
 // 공매도 평가손익: 진입가와 현재가의 차이(주식을 빌려 판 뒤 되사야 하므로 가격이 오르면 손실).
 function shortValueKRW(){
@@ -3279,23 +3283,57 @@ function deleteCompany(){
   saveGame(); portfolio(); companyPage(); update();
 }
 const COMPANY_SHARES=100000;
+const COMPANY_IPO_MIN_LEVEL=2;
+const COMPANY_IPO_MIN_VALUE=100000000;
+const COMPANY_IPO_SALE_PCT=30;
+function companyIpoPlan(c){
+  const valuation=Math.max(0,+((c&&c.valuation)||0));
+  const shares=COMPANY_SHARES;
+  const salePct=COMPANY_IPO_SALE_PCT;
+  const fee=Math.max(5000000,Math.round(valuation*.02));
+  const ipoPrice=Math.max(100,Math.round(valuation/shares));
+  const raised=Math.round(shares*salePct/100*ipoPrice);
+  const ownPct=100-salePct;
+  const stakeValue=Math.round(valuation*ownPct/100);
+  const netChange=Math.round(raised-fee+stakeValue-valuation);
+  return {valuation,shares,salePct,fee,ipoPrice,raised,ownPct,stakeValue,netChange};
+}
+function companyIpoPreviewHtml(c){
+  if(!c) return "";
+  const p=companyIpoPlan(c);
+  const eligible=c.level>=COMPANY_IPO_MIN_LEVEL && p.valuation>=COMPANY_IPO_MIN_VALUE;
+  const affordable=state.cash>=p.fee;
+  const status=!eligible?"조건 미달":!affordable?"현금 부족":"상장 가능";
+  const net=p.netChange;
+  return `<div class="notice" style="margin-top:10px">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b>상장 미리보기</b><span class="pill">${status}</span></div>
+    <div class="tax-ledger-wrap" style="margin-top:8px"><table class="ledger-table"><tbody>
+      <tr><th>공모 비율</th><td>${p.salePct}% · ${(p.shares*p.salePct/100).toLocaleString("ko-KR")}주 / ${p.shares.toLocaleString("ko-KR")}주</td></tr>
+      <tr><th>공모가</th><td>${won(p.ipoPrice)}</td></tr>
+      <tr><th>공모 조달금</th><td class="up">+${won(p.raised)}</td></tr>
+      <tr><th>상장 수수료</th><td class="down">-${won(p.fee)}</td></tr>
+      <tr><th>상장 후 내 지분</th><td>${p.ownPct}% · ${(p.shares*p.ownPct/100).toLocaleString("ko-KR")}주</td></tr>
+      <tr><th>상장 후 내 지분 가치</th><td>${won(p.stakeValue)} <span class="muted-sm">(기업 가치의 ${p.ownPct}%)</span></td></tr>
+      <tr><th>순자산 변화</th><td class="${net<0?"down":net>0?"up":""}">${net>0?"+":""}${won(net)} <span class="muted-sm">(수수료 반영)</span></td></tr>
+    </tbody></table></div>
+    <div class="muted-sm" style="margin-top:6px">${!eligible?`Lv.${COMPANY_IPO_MIN_LEVEL} 이상·기업 가치 ${won(COMPANY_IPO_MIN_VALUE)} 이상이 필요합니다.` : !affordable?`상장 수수료 ${won(p.fee)}보다 현금이 부족합니다.` : "상장하면 공모 대금이 바로 현금으로 들어옵니다."} 실제 금액은 상장 시점의 기업 가치에 따라 달라집니다.</div>
+  </div>`;
+}
 function listCompany(){
   const c=state.company; if(!c) return alert("먼저 기업을 설립해 주세요.");
   if(c.listed) return alert("이미 상장한 기업입니다.");
-  if(c.level<2) return alert("기업 Lv.2 이상이어야 상장할 수 있습니다.");
-  if((c.valuation||0)<100000000) return alert("기업 가치 1억원 이상이어야 상장할 수 있습니다.");
-  const fee=Math.max(5000000,Math.round(c.valuation*.02));
-  if(state.cash<fee) return alert(`상장 수수료 ${won(fee)}이 부족합니다.`);
-  const ipoPrice=Math.max(100,Math.round(c.valuation/COMPANY_SHARES));
-  const salePct=30;
-  if(!confirmTrade("기업 상장",`공모 ${salePct}% · 공모가 ${won(ipoPrice)} · 수수료 ${won(fee)}`)) return;
-  state.cash-=fee;
-  const raised=Math.round(COMPANY_SHARES*salePct/100*ipoPrice);
-  state.cash+=raised;
-  c.listed={shares:COMPANY_SHARES,ipoPrice,price:ipoPrice,ownPct:100-salePct,dayBase:state.marketSeconds,raised};
-  addLog(`🔔 기업 상장: ${c.name} · 공모가 ${won(ipoPrice)} · 조달 ${won(raised)}`);
-  publishBreakingNews("🔔 기업 상장", `${c.name}이(가) 상장했습니다. 공모가 ${won(ipoPrice)} · ${salePct}% 공모`);
-  notify("system","기업 상장",`${c.name} · ${won(raised)} 조달`);
+  if(c.level<COMPANY_IPO_MIN_LEVEL) return alert(`기업 Lv.${COMPANY_IPO_MIN_LEVEL} 이상이어야 상장할 수 있습니다.`);
+  const plan=companyIpoPlan(c);
+  if(plan.valuation<COMPANY_IPO_MIN_VALUE) return alert(`기업 가치 ${won(COMPANY_IPO_MIN_VALUE)} 이상이어야 상장할 수 있습니다.`);
+  if(state.cash<plan.fee) return alert(`상장 수수료 ${won(plan.fee)}이 부족합니다.`);
+  const netLabel=(plan.netChange>0?"+":"")+won(plan.netChange);
+  if(!confirmTrade("기업 상장",`공모 ${plan.salePct}% · 공모가 ${won(plan.ipoPrice)}\n공모 조달금 +${won(plan.raised)} · 수수료 -${won(plan.fee)}\n상장 후 내 지분 ${plan.ownPct}% (${won(plan.stakeValue)}) · 순자산 변화 ${netLabel}`)) return;
+  state.cash-=plan.fee;
+  state.cash+=plan.raised;
+  c.listed={shares:plan.shares,ipoPrice:plan.ipoPrice,price:plan.ipoPrice,ownPct:plan.ownPct,dayBase:state.marketSeconds,raised:plan.raised};
+  addLog(`🔔 기업 상장: ${c.name} · 공모가 ${won(plan.ipoPrice)} · 조달 ${won(plan.raised)}`);
+  publishBreakingNews("🔔 기업 상장", `${c.name}이(가) 상장했습니다. 공모가 ${won(plan.ipoPrice)} · ${plan.salePct}% 공모`);
+  notify("system","기업 상장",`${c.name} · ${won(plan.raised)} 조달`);
   checkAchievements();
   saveGame(); companyPage(); portfolio(); update();
 }
@@ -3303,12 +3341,20 @@ function sellCompanyShares(pct){
   const c=state.company; if(!c||!c.listed) return alert("상장한 기업만 지분을 매각할 수 있습니다.");
   pct=Math.max(5,Math.min(100,Math.floor(+pct||0)||5));
   if(pct>c.listed.ownPct) return alert("보유 지분보다 많이 매각할 수 없습니다.");
-  const price=c.listed.price;
-  const cash=Math.round(c.listed.shares*pct/100*price);
-  c.listed.ownPct-=pct;
+  const name=c.name;
+  const remaining=c.listed.ownPct-pct;
+  // 마지막 지분까지 팔면 더 이상 회사를 소유하지 않으므로 경영에서 빠지고 유지비도 중단합니다.
+  if(remaining<=0 && !confirm(`${name}의 마지막 ${pct}% 지분을 모두 매각할까요?\n\n매각 후에는 기업 경영에서 손을 떼고, 인수 기업 유지비도 더 이상 나가지 않습니다.`)) return;
+  const cash=Math.round(c.listed.shares*pct/100*c.listed.price);
+  c.listed.ownPct=remaining;
   state.cash+=cash;
-  addLog(`📤 지분 매각: ${pct}% · ${won(cash)} (남은 지분 ${c.listed.ownPct}%)`);
-  saveGame(); companyPage(); update();
+  addLog(`📤 지분 매각: ${pct}% · ${won(cash)} (남은 지분 ${remaining}%)`);
+  if(remaining<=0){
+    state.company=null;
+    addLog(`🏁 ${name} 지분 100% 매각 · 기업 경영 종료(유지비 중단)`);
+    notify("system","기업 매각 완료",`${name} · 지분 100% 매각 · 이후 유지비가 나가지 않습니다.`);
+  }
+  saveGame(); companyPage(); portfolio(); update();
 }
 
 // ── 공모주(IPO) ────────────────────────────────
@@ -3565,11 +3611,11 @@ function tickAlt(){
     // 자리를 비운 전체 기간을 한 번에 정산하므로, 둘 다 지급하면 기업 배당이 두 번 들어갑니다.
     if(state.marketSeconds%30===0 && !OFFLINE_REPLAY){
       // 상장해 지분을 팔았으면 내 지분만큼만 배당을 받습니다.
-      const own=c.listed?Math.max(0,Math.min(100,+c.listed.ownPct||0))/100:1;
+      const own=companyOwnPct(c);
       const pay=Math.round(c.profit*(c.payout==null?.3:c.payout)*rebirthBonus("company",.04)*own);
       const paid=creditAutoIncome(pay,"기업 배당");
       if(pay>0) addLog(`🏭 기업 배당 +${won(pay)}${autoIncomeNote(paid)}`);
-      if((c.upkeep||0)>0){
+      if(own>0 && (c.upkeep||0)>0){
         const up=c.upkeep;
         const upkeepResult=payCashOrDebt(up);
         addLog(`🏭 인수 기업 유지비 -${won(up)}${upkeepResult.debt>=1?` (대출 ${won(upkeepResult.debt)})`:""}`);
@@ -4267,9 +4313,11 @@ function offlineSettle(sec, start, opts){
     // 재생 루프에서 매 60초 현재 보유 수량으로 계산한 임대료·유지비입니다.
     rent=acc.rent; upkeep=acc.upkeep; rentDetail=acc.rentDetail;
   }
-  const companyPay=state.company?Math.round(state.company.profit*((state.company.payout==null?.3:state.company.payout))*rebirthBonus("company",.04)*sec/30):0;
+  const companyOwn=companyOwnPct();
+  const companyPay=state.company?Math.round(state.company.profit*((state.company.payout==null?.3:state.company.payout))*rebirthBonus("company",.04)*companyOwn*sec/30):0;
   // 기업 유지비도 온라인 tickAlt와 같은 30초 주기로 정산합니다(인수 기업 유지비 누락 방지).
-  const companyUpkeep=state.company?Math.max(0,+state.company.upkeep||0)*(sec/30):0;
+  // 지분을 모두 팔아 소유하지 않은 기업의 유지비는 청구하지 않습니다.
+  const companyUpkeep=(state.company&&companyOwn>0)?Math.max(0,+state.company.upkeep||0)*(sec/30):0;
   upkeep+=companyUpkeep;
   let upkeepPaid=0, upkeepUnpaid=0;
   if(acc){
@@ -7046,13 +7094,14 @@ function companyPage(){
         <label>지분 매각 (%)<input id="company-sell-pct" type="number" min="5" max="${Math.max(5,cL.ownPct)}" step="5" value="5"></label>
         <label>&nbsp;<button class="ghost" onclick="sellCompanyShares(document.getElementById('company-sell-pct').value)">지분 매각</button></label>
       </div>
-      <p class="muted-sm">상장하면 공모로 현금을 조달하고 주가를 확인할 수 있지만, 판 지분만큼 배당과 기업 평가액이 줄어듭니다.</p>`
-      :`<p class="muted-sm" style="margin-top:10px">Lv.2 이상 · 기업 가치 1억원 이상이면 상장할 수 있습니다. 상장하면 30%를 공모해 현금을 조달합니다(수수료 기업 가치의 2%, 최소 500만원).</p>
+      <p class="muted-sm">상장하면 공모로 현금을 조달하고 주가를 확인할 수 있지만, 판 지분만큼 배당과 기업 평가액이 줄어듭니다. 마지막 지분까지 모두 팔면 기업 경영에서 빠지고 유지비가 중단됩니다.</p>`
+      :`<p class="muted-sm" style="margin-top:10px">상장 조건: Lv.${COMPANY_IPO_MIN_LEVEL} 이상 · 기업 가치 ${won(COMPANY_IPO_MIN_VALUE)} 이상. 아래는 현재 기업 가치 기준 미리보기입니다.</p>
+      ${companyIpoPreviewHtml(c)}
       <button class="buy" style="margin-top:8px" onclick="listCompany()">기업 상장(IPO)</button>`;
     body=`<div class="panel">
       <div class="company-head"><div><span class="pill" style="color:${cg.color};border-color:${cg.color}">${cg.name}</span> <span class="pill">Lv.${c.level}</span>${cL?` <span class="pill">상장 · ${cL.shares.toLocaleString("ko-KR")}주</span>`:""}<h2>${escHtml(c.name)}</h2></div><div class="company-value"><small>기업 가치</small><b data-live="companyValue">${won(c.valuation)}</b></div></div>
       <div class="mission" style="border:0;padding:0"><div class="mission-top"><small>다음 등급 ${cg.next?cg.next.name:"최고 등급"} · 인수 ${Object.keys(c.acquired||{}).length}개</small><small data-live="companyProgress">${cg.next?`${Math.round(cg.progress*100)}%`:"MAX"}</small></div><div class="bar"><span data-live-style="companyProgress" style="width:${(cg.progress*100).toFixed(0)}%"></span></div></div>
-      <div class="kpis" style="margin-top:12px"><div class="kpi"><small>매출</small><b data-live="companyRevenue">${won(c.revenue)}</b></div><div class="kpi"><small>순이익</small><b data-live="companyProfit">${won(c.profit)}</b></div><div class="kpi"><small>배당 성향</small><b>${Math.round((c.payout||0)*100)}%</b></div><div class="kpi"><small>30초 배당</small><b data-live="companyDividend">${won(c.profit*(c.payout==null?.3:c.payout)*rebirthBonus("company",.04)*(cL?cL.ownPct/100:1))}</b></div></div>
+      <div class="kpis" style="margin-top:12px"><div class="kpi"><small>매출</small><b data-live="companyRevenue">${won(c.revenue)}</b></div><div class="kpi"><small>순이익</small><b data-live="companyProfit">${won(c.profit)}</b></div><div class="kpi"><small>배당 성향</small><b>${Math.round((c.payout||0)*100)}%</b></div><div class="kpi"><small>30초 배당</small><b data-live="companyDividend">${won(c.profit*(c.payout==null?.3:c.payout)*rebirthBonus("company",.04)*companyOwnPct(c))}</b></div></div>
       <div class="inline-form" style="margin-top:10px">
         <label>기업명<input id="company-rename" maxlength="12" value="${escAttr(c.name)}"></label>
         <label>&nbsp;<button class="ghost" onclick="updateCompanyName()">이름 저장</button></label>
@@ -8251,6 +8300,9 @@ function applySaveData(data) {
       c.listed.ipoPrice=Math.max(100,Math.round(+c.listed.ipoPrice||100));
       c.listed.price=Math.max(100,Math.round(+c.listed.price||c.listed.ipoPrice));
       c.listed.ownPct=Math.max(0,Math.min(100,Math.round(+c.listed.ownPct||0)));
+      // 지분 0%는 이미 회사를 소유하지 않은 상태입니다. 구버전 세이브에 남은
+      // 0% 기업이 유지비를 계속 청구하지 않도록 불러올 때 정리합니다.
+      if(c.listed.ownPct<=0) state.company=null;
     } else c.listed=null;
   } else state.company=null;
   state.economy=Object.assign({},ECON_DEFAULT,(state.economy&&typeof state.economy==="object")?state.economy:{});
@@ -9355,7 +9407,7 @@ function guidePage(){
     ${section("8. 기업 경영", ul([
       "기업을 설립하면 30초마다 배당을 받습니다. 사업 확장으로 레벨을 올리고, 인수합병으로 가치를 키웁니다.",
       "기업명과 배당 성향은 언제든 바꿀 수 있습니다.",
-      "Lv.2·가치 1억원 이상이면 상장(IPO)할 수 있습니다. 30%를 공모해 현금을 조달하고 주가가 표시되며, 지분을 5% 단위로 매각할 수 있습니다. 대신 판 지분만큼 배당·평가액이 줄어듭니다.",
+      "Lv.2·가치 1억원 이상이면 상장(IPO)할 수 있습니다. 상장 전 미리보기에서 공모 조달금·수수료·상장 후 내 지분 가치·순자산 변화를 확인할 수 있습니다. 30%를 공모해 현금을 조달하고 주가가 표시되며, 지분을 5% 단위로 매각할 수 있습니다. 대신 판 지분만큼 배당·평가액이 줄어들고, 마지막 지분까지 팔면 기업 경영에서 빠지며 유지비가 중단됩니다.",
       "인수한 회사는 가치·매출·배당을 늘리지만 30초마다 유지비가 나가고 기업 가치 변동성이 커집니다(위협).",
       "기업 삭제는 보상이 전혀 없습니다. 삭제하면 기업·매출·배당·인수 기록이 모두 사라집니다."]))}
     ${section("9. 자동화", ul([
@@ -10451,7 +10503,7 @@ function liveValue(key){
   if(k==="companyProfit") return won((state.company||{}).profit||0);
   if(k==="companyDividend"){
     const c=state.company; if(!c) return "-";
-    return won(c.profit*(c.payout==null?.3:c.payout)*rebirthBonus("company",.04)*(c.listed?c.listed.ownPct/100:1));
+    return won(c.profit*(c.payout==null?.3:c.payout)*rebirthBonus("company",.04)*companyOwnPct(c));
   }
   if(k==="companyProgress"){
     const c=state.company; if(!c) return null;
