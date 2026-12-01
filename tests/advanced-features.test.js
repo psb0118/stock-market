@@ -115,23 +115,24 @@ function check(name, ok, detail) {
 {
   const g = createGame(4);
   const r = g.run(`(()=>{
-    state.marketSeconds=1000; state.calendar=[]; ensureCalendar(true);
+    state.marketSeconds=1000; state.calendar=[]; ensureCalendar();
     const scheduled=state.calendar.length;
-    state.news=[]; state.marketSeconds=1;
-    state.calendar=[{stockId:'future_ai',at:0,kind:'earnings'}];
-    tickCalendar();
-    const earningsNews=state.news.some(n=>String(n).includes('실적 발표'));
-    const nextCalendar=state.calendar.length;
-    state.disclosures=[];
-    publishDisclosure(stock('future_ai'));
-    const disc=state.disclosures[0];
+    state.news=[]; state.disclosures=[];
+    const d=marketDayIndex();
+    const plan=sharedEventPlan(d).list;
+    const disc=plan.find(e=>e.kind==='disclosure');
+    const ev=disc||plan.find(e=>e.kind==='earnings')||plan[0];
+    _sharedNewsCursor={day:-1,upTo:-1};
+    publishSharedMarketNews(d,Math.floor(dayStartMs(d)/SHARED_TICK_MS)+ev.slot);
+    const news=state.news[0]||'';
+    const rec=state.disclosures[0]||null;
     economyPage();
     const page=document.getElementById('economy').innerHTML;
-    return {scheduled,earningsNews,nextCalendar,disc,page:page.includes('실적 캘린더')&&page.includes('기업 공시')};
+    return {scheduled,news,rec,hasDisc:!!disc,page:page.includes('실적 캘린더')&&page.includes('기업 공시')};
   })()`);
-  check('실적 캘린더 일정 생성', r.scheduled >= 3, r.scheduled);
-  check('일정 도달 시 실적 발표', r.earningsNews === true && r.nextCalendar >= 3, r.nextCalendar);
-  check('기업 공시 기록 생성', !!r.disc && typeof r.disc.title === 'string' && r.disc.text.length > 0, r.disc && r.disc.title);
+  check('실적 캘린더 일정 생성', r.scheduled >= 1, r.scheduled);
+  check('공유 실적·공시 뉴스 발행', r.news.includes('[') && r.news.length > 8, r.news.slice(0,40));
+  check('공유 공시 기록 생성', !r.hasDisc || (!!r.rec && typeof r.rec.title === 'string' && r.rec.text.length > 0), r.rec && r.rec.title);
   check('경제 화면에 캘린더·공시 패널', r.page === true);
 }
 

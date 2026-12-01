@@ -1265,7 +1265,104 @@ function sharedIntradayPrice(s, day, slot){
     if(st.price<base*0.7) st.price=base*0.7;
     else if(st.price>base*1.3) st.price=base*1.3;
   }
-  return clampDailyPrice(s, st.price);
+  // 오늘의 공유 뉴스·공시 이벤트도 같은 슬롯부터 모두에게 똑같이 반영합니다.
+  return clampDailyPrice(s, st.price*sharedEventShock(s, d, target));
+}
+// ── 모두에게 같은 뉴스·공시 이벤트 ───────────────────────
+// 하루치 이벤트를 날짜 시드로 미리 정해 두고, 그 슬롯부터 모든 플레이어의 가격에
+// 같은 폭으로 반영합니다. 뉴스 문구도 같은 시각에 같은 내용으로 올라갑니다.
+const SHARED_EVENT_SLOTS=Math.round(86400000/SHARED_TICK_MS);
+const SHARED_NEWS_UP=["수주 잔고가 예상치를 웃돌며","해외 기관의 매수세가 이어지며","신제품 출시 기대가 커지며","비용 절감 효과가 부각되며"];
+const SHARED_NEWS_DOWN=["재고 조정 우려가 커지며","주요 고객사 발주가 줄며","환율·원자재 부담이 커지며","경쟁 심화로 마진 우려가 나오며"];
+const SHARED_DISCLOSURES=[
+{title:"가이던스 상향",pct:.018,text:"연간 매출·영업이익 가이던스를 상향 조정했습니다."},
+{title:"대형 공급 계약",pct:.022,text:"글로벌 고객과 장기 공급 계약을 체결했습니다."},
+{title:"자사주 매입",pct:.012,text:"이사회가 자사주 매입 계획을 승인했습니다."},
+{title:"내부자 매도",pct:-.014,text:"주요 주주가 보유 지분 일부를 매도했습니다."},
+{title:"회계 정정",pct:-.024,text:"분기 재무제표 정정 공시를 제출했습니다."},
+{title:"신제품 공개",pct:.016,text:"차세대 제품 공개와 양산 일정을 발표했습니다."}
+];
+function sharedSectorOf(s){
+  const th=String((s&&s.theme)||"");
+  if(/AI|반도체|HBM|GPU|데이터/.test(th)) return "AI·반도체";
+  if(/배터리|전기차|에너지/.test(th)) return "2차전지·에너지";
+  if(/바이오|헬스/.test(th)) return "바이오";
+  if(/로봇|우주|위성/.test(th)) return "우주·로봇";
+  if(/클라우드|검색|플랫폼|콘텐츠|서비스|디지털/.test(th)) return "플랫폼·콘텐츠";
+  return "시장 전반";
+}
+const _sharedEventCache=new Map();
+function sharedEventPlan(day){
+  const d=Math.max(0,Math.floor(+day||0));
+  if(_sharedEventCache.has(d)) return _sharedEventCache.get(d);
+  const wr=k=>worldRand("evt",d,k);
+  const list=[];
+  const pool=stocks.filter(s=>!isIndexFund(s)&&!s.ipo);
+  if(pool.length){
+    const count=24+Math.floor(wr(1)*12); // 하루 24~35개 이벤트
+    for(let i=0;i<count;i++){
+      const slot=Math.max(1,Math.min(SHARED_EVENT_SLOTS-1,Math.floor((i+.35+wr(10+i)*.5)*SHARED_EVENT_SLOTS/count)));
+      const roll=wr(20+i);
+      const amt=(lo,hi)=>lo+wr(30+i)*(hi-lo);
+      let ev;
+      if(roll<.08){
+        const up=wr(40+i)<.5, p=amt(.012,.03);
+        ev={slot,kind:"market",scope:"market",pct:(up?1:-1)*p,up,
+          title:up?"📈 시장 전체 호재":"📉 시장 전체 악재",
+          text:(up?"글로벌 수급 개선과 정책 기대가 겹치며 시장 전체에 매수세가 유입됩니다.":"해외 긴축 우려와 위험 회피 심리가 확산되며 시장 전체가 약세를 보입니다.")+` (시장 ${up?"+":"-"}${(p*100).toFixed(1)}%)`};
+      } else if(roll<.3){
+        const s=pool[Math.floor(wr(50+i)*pool.length)], sector=sharedSectorOf(s);
+        const up=wr(60+i)<.55, p=amt(.01,.028);
+        ev={slot,kind:"sector",scope:"sector",sector,stockId:s.id,pct:(up?1:-1)*p,up,
+          title:up?"🏭 업종 강세":"🏭 업종 약세",
+          text:`${sector} 업종에 ${up?"기관 매수세":"차익 실현 매물"}이 몰리며 관련 종목이 ${up?"강세":"약세"}입니다. (업종 ${up?"+":"-"}${(p*100).toFixed(1)}%)`};
+      } else if(roll<.6){
+        const s=pool[Math.floor(wr(70+i)*pool.length)];
+        const up=wr(80+i)<.58;
+        const why=up?SHARED_NEWS_UP[Math.floor(wr(90+i)*SHARED_NEWS_UP.length)]:SHARED_NEWS_DOWN[Math.floor(wr(90+i)*SHARED_NEWS_DOWN.length)];
+        const p=amt(.008,.022);
+        ev={slot,kind:"news",scope:"stock",stockId:s.id,pct:(up?1:-1)*p,up,
+          title:"📰 기업 뉴스",
+          text:`${s.name}(${s.ticker}) · ${why} 주가가 ${up?"상승":"하락"}했습니다. (${up?"+":"-"}${(p*100).toFixed(1)}%)`};
+      } else if(roll<.78){
+        const s=pool[Math.floor(wr(70+i)*pool.length)];
+        const dsc=SHARED_DISCLOSURES[Math.floor(wr(100+i)*SHARED_DISCLOSURES.length)];
+        ev={slot,kind:"disclosure",scope:"stock",stockId:s.id,pct:dsc.pct,up:dsc.pct>0,
+          title:"📑 기업 공시",
+          text:`${s.name}(${s.ticker}) · ${dsc.title} · ${dsc.text} 주가 ${dsc.pct>0?"+":""}${(dsc.pct*100).toFixed(1)}% 반영.`};
+      } else {
+        const s=pool[Math.floor(wr(70+i)*pool.length)];
+        const up=wr(110+i)<.55, p=amt(.01,.04);
+        ev={slot,kind:"earnings",scope:"stock",stockId:s.id,pct:(up?1:-1)*p,up,
+          title:"📊 실적 발표",
+          text:`${s.name}(${s.ticker}) ${up?"어닝 서프라이즈":"어닝 쇼크"} · 실적 발표로 주가 ${up?"+":""}${(p*100).toFixed(1)}% 반영.`};
+      }
+      list.push(ev);
+    }
+    list.sort((a,b)=>a.slot-b.slot);
+  }
+  if(_sharedEventCache.size>3) _sharedEventCache.clear();
+  const plan={day:d,list};
+  _sharedEventCache.set(d,plan);
+  return plan;
+}
+function sharedEventApplies(ev,s){
+  if(ev.scope==="market") return true;
+  if(ev.scope==="sector") return ev.sector===sharedSectorOf(s);
+  return ev.stockId===s.id;
+}
+// 그날 00:00부터 지금 슬롯까지 일어난 이벤트를 같은 폭으로 누적합니다.
+function sharedEventShock(s, day, slot){
+  if(!s || isIndexFund(s)) return 1;
+  const list=sharedEventPlan(day).list;
+  let mult=1;
+  for(let i=0;i<list.length;i++){
+    const ev=list[i];
+    if(ev.slot>slot) break;
+    if(!sharedEventApplies(ev,s)) continue;
+    mult*=1+ev.pct;
+  }
+  return Math.max(.7,Math.min(1.3,mult));
 }
 function applySharedMarketDay(s, day, resetHist){
   const d=Math.max(0,Math.floor(+day||0));
@@ -5148,9 +5245,9 @@ function repayLoanFull(){
   if(!OFFLINE_REPLAY){ saveGame(); portfolio(); update(); }
 }
 
-// ── 배당·실적 발표 ───────────────────────────────
-// 장중 가격은 모든 플레이어가 같은 공유 시세를 쓰므로, 실적·공시·경제 이벤트는
-// 뉴스와 기록으로만 남기고 가격을 직접 바꾸지 않습니다(가격은 다음 5초 틱에서 공유 값).
+// ── 배당 ───────────────────────────────────
+// 실적·공시는 하루치 공유 이벤트 테이프(sharedEventPlan)가 결정하며, 가격에도 같은
+// 폭으로 반영됩니다. 플레이어별로 따로 발표를 만들지 않습니다.
 // 배당 재투자(DRIP): 배당이 나온 계좌 그대로, 같은 종목을 수수료 없이 다시 삽니다.
 // 남는 금액(1주 미만)은 현금으로.
 function reinvestDividend(s, amountNative, account){
@@ -5213,36 +5310,6 @@ function payDividends(){
   }
   publishBreakingNews("💰 배당 지급", `보유 주식 배당금 ${won(totalKRW)}이 지급되었습니다.`);
   notify("dividend","배당금 지급",`${won(totalKRW)}`);
-}
-
-function ensureStockFundamentals(s){
-  if(!s) return;
-  if(!Number.isFinite(+s.revenue)||+s.revenue<=0) s.revenue=Math.max(100000000,Math.round((+s.start||s.price||1000)*10000));
-  if(!Number.isFinite(+s.opProfit)||+s.opProfit<0) s.opProfit=Math.round(s.revenue*.12);
-}
-function earningsSurprise(target){
-  if(!stocks.length) return;
-  const pool=stocks.filter(s=>!isIndexFund(s));
-  // 실적도 같은 게임 시각이면 모두 같은 종목·같은 발표가 나오도록 공용 난수를 씁니다.
-  const key=`${Math.max(0,Math.floor(+state.marketSeconds||0))}|${(target&&(target.id||target.stockId))||"pool"}`;
-  const er=k=>worldRand("earn",key,k);
-  const s = (target&&target.id&&stock(target.id)) || (target&&target.stockId&&stock(target.stockId)) || pool[Math.floor(er(1) * pool.length)];
-  if(!s) return;
-  ensureStockFundamentals(s);
-  // 매출 성장률과 영업이익률 변화가 함께 주가 방향을 결정합니다.
-  const revGrowth=(er(2)-.45)*.18;
-  const marginBefore=s.opProfit/Math.max(1,s.revenue);
-  const marginAfter=Math.max(.005,Math.min(.45,marginBefore+(er(3)-.5)*.06));
-  const revenue=Math.max(100000000,Math.round(s.revenue*(1+revGrowth)));
-  const opProfit=Math.max(0,Math.round(revenue*marginAfter));
-  const opGrowth=(opProfit-s.opProfit)/Math.max(1,s.opProfit);
-  const score=revGrowth*.55+opGrowth*.45;
-  const beat=score>=0;
-  s.revenue=revenue; s.opProfit=opProfit;
-  const move=Math.max(-.15,Math.min(.15,score*.7+(beat?.005:-.005)));
-  publishBreakingNews("📊 실적 발표", `${s.name} ${beat?"어닝 서프라이즈":"어닝 쇼크"}! 매출 ${won(revenue)} (${pct(revGrowth)}) · 영업이익 ${won(opProfit)} (${pct(opGrowth)}) · 주가 영향 예상 ${pct(move)}`);
-  notify("earnings","실적 발표",`${s.name} ${beat?"서프라이즈":"쇼크"} · 주가 영향 예상 ${pct(move)}`);
-  return {stockId:s.id,name:s.name,revenue,opProfit,beat,move,at:state.marketSeconds};
 }
 
 // ── 확장 상태 보정 · 세금 로트 · 실적 캘린더 · 리스크 · 챌린지 ─────────
@@ -5511,59 +5578,54 @@ function taxTransferHtml(){
 
 // 실적 캘린더: 일정이 된 종목만 실제 실적을 발표하고, 끝난 종목은 다음 일정을 잡습니다.
 const CALENDAR_SIZE=4;
-function ensureCalendar(force){
+// 실적·공시 일정도 하루치 공유 이벤트 테이프에서 가져옵니다. 모든 플레이어가 같은
+// 종목·같은 시각에 같은 발표를 보고, 가격에도 같은 폭으로 반영됩니다.
+function ensureCalendar(){
   ensureAdvancedState();
-  const pool=stocks.filter(s=>!isIndexFund(s));
-  const valid=id=>!!stock(id);
-  state.calendar=state.calendar.filter(e=>e&&valid(e.stockId));
-  if(force || !state.calendar.length){
-    state.calendar=[];
-    pool.slice(0,CALENDAR_SIZE).forEach((s,i)=>{
-      state.calendar.push({stockId:s.id, at:state.marketSeconds+45+i*120+((state.marketSeconds+i*7)%17), kind:"earnings"});
-    });
-  } else {
-    const scheduled=new Set(state.calendar.map(e=>e.stockId));
-    const need=Math.max(0,CALENDAR_SIZE-state.calendar.length);
-    pool.filter(s=>!scheduled.has(s.id)).slice(0,need).forEach((s,i)=>{
-      state.calendar.push({stockId:s.id, at:state.marketSeconds+180+i*40, kind:"earnings"});
+  const day=marketDayIndex(), slot=sharedIntradaySlot();
+  const out=[];
+  for(let d=day; d<=day+1 && out.length<CALENDAR_SIZE; d++){
+    const dayStart=Math.floor(dayStartMs(d)/SHARED_TICK_MS);
+    sharedEventPlan(d).list.forEach(ev=>{
+      if(out.length>=CALENDAR_SIZE) return;
+      if(ev.kind!=="earnings" && ev.kind!=="disclosure") return;
+      const atSlot=dayStart+ev.slot;
+      if(atSlot<=slot) return;
+      const s=stock(ev.stockId);
+      out.push({stockId:ev.stockId, name:s?s.name:ev.stockId, at:state.marketSeconds+(atSlot-slot)*5, kind:ev.kind, slot:ev.slot});
     });
   }
-  state.calendar.sort((a,b)=>a.at-b.at);
+  state.calendar=out;
   return state.calendar;
 }
-function tickCalendar(){
-  ensureCalendar();
-  const now=state.marketSeconds;
-  const due=state.calendar.filter(e=>+e.at<=now);
-  if(due.length){
-    state.calendar=state.calendar.filter(e=>+e.at>now);
-    due.slice(0,3).forEach(e=>{ const s=stock(e.stockId); if(s) earningsSurprise(s); });
-    ensureCalendar();
-  }
-}
-const DISCLOSURE_TYPES=[
-  {title:"가이던스 상향", move:.016, text:"연간 매출·영업이익 가이던스를 상향 조정했습니다."},
-  {title:"대형 공급 계약", move:.022, text:"글로벌 고객과 장기 공급 계약을 체결했습니다."},
-  {title:"자사주 매입", move:.012, text:"이사회가 자사주 매입 계획을 승인했습니다."},
-  {title:"내부자 매도", move:-.014, text:"주요 주주가 보유 지분 일부를 매도했습니다."},
-  {title:"회계 정정", move:-.024, text:"분기 재무제표 정정 공시를 제출했습니다."},
-  {title:"신제품 공개", move:.018, text:"차세대 제품 공개와 양산 일정을 발표했습니다."}
-];
-function publishDisclosure(target){
-  const pool=stocks.filter(s=>!isIndexFund(s));
-  if(!pool.length) return null;
-  const s=target&&target.id?target:pool[Math.floor(state.marketSeconds/90)%pool.length];
-  const d=DISCLOSURE_TYPES[Math.floor(state.marketSeconds/90)%DISCLOSURE_TYPES.length];
-  const item={at:state.marketSeconds,stockId:s.id,name:s.name,title:d.title,text:d.text,move:d.move};
+function tickCalendar(){ ensureCalendar(); }
+function recordSharedDisclosure(ev){
+  if(!ev || !ev.stockId) return null;
+  if(!Array.isArray(state.disclosures)) state.disclosures=[];
+  const s=stock(ev.stockId);
+  const item={at:state.marketSeconds,stockId:ev.stockId,name:s?s.name:ev.stockId,title:String(ev.title||"공시"),text:String(ev.text||""),move:+ev.pct||0};
   state.disclosures.unshift(item);
   state.disclosures=state.disclosures.slice(0,12);
-  addLog(`📑 공시: ${s.name} · ${d.title} (주가 영향 예상 ${pct(d.move)})`);
-  publishBreakingNews("📑 기업 공시",`${s.name} · ${d.title} · 주가 영향 예상 ${pct(d.move)}`);
-  notify("news","기업 공시",`${s.name} · ${d.title}`);
   return item;
 }
-function tickDisclosures(){
-  if(state.marketSeconds>0 && state.marketSeconds%90===0) publishDisclosure();
+// 그날의 공유 이벤트를 슬롯 순서대로 한 번짹 뉴스에 올립니다. 처음 접속한 시각보다
+// 이전에 지나간 이벤트는 다시 올리지 않습니다(가격에는 이미 반영되어 있습니다).
+let _sharedNewsCursor={day:-1,upTo:-1};
+function publishSharedMarketNews(day, slot){
+  const d=Math.max(0,Math.floor(+day||0));
+  // slot은 벽시계 절대 슬롯이고, 이벤트 계획은 그날 00:00부터의 상대 슬롯입니다.
+  const dayStart=Math.floor(dayStartMs(d)/SHARED_TICK_MS);
+  const now=Math.max(0,Math.floor(+slot||0)-dayStart);
+  // 날짜가 바뀌었거나 시계가 뒤로 돌아간 경우에는 그 시점부터 다시 셉니다.
+  if(_sharedNewsCursor.day!==d || now<_sharedNewsCursor.upTo) _sharedNewsCursor={day:d,upTo:now-1};
+  if(now<=_sharedNewsCursor.upTo) return;
+  const from=_sharedNewsCursor.upTo;
+  _sharedNewsCursor.upTo=now;
+  sharedEventPlan(d).list.filter(ev=>ev.slot>from && ev.slot<=now).forEach(ev=>{
+    publishBreakingNews(ev.title, ev.text);
+    if(ev.kind==="disclosure") recordSharedDisclosure(ev);
+    else if(ev.kind==="earnings") notify("earnings","실적 발표", ev.text);
+  });
 }
 function calendarPanelHtml(){
   const cal=ensureCalendar();
@@ -5572,7 +5634,7 @@ function calendarPanelHtml(){
     const left=Math.max(0,e.at-state.marketSeconds);
     return `<div class="calendar-row"><b>${escHtml(s.name)}</b><span>${s.theme}</span><span class="pill">${clockText(realSeconds(left))}</span></div>`;
   }).join("")||`<div class="muted-sm">예정된 실적 발표가 없습니다.</div>`;
-  const ds=(state.disclosures||[]).slice(0,5).map(d=>`<div class="disclosure"><b>${escHtml(d.name)}</b> · ${escHtml(d.title)}<small>${escHtml(d.text)} · 주가 영향 예상 ${pct(d.move)}</small></div>`).join("")||`<div class="muted-sm">최근 공시가 없습니다.</div>`;
+  const ds=(state.disclosures||[]).slice(0,5).map(d=>`<div class="disclosure"><b>${escHtml(d.name)}</b> · ${escHtml(d.title)}<small>${escHtml(d.text)} · 주가 영향 ${pct(d.move)}</small></div>`).join("")||`<div class="muted-sm">최근 공시가 없습니다.</div>`;
   return `<div class="two-col"><div class="panel"><div class="section-head"><h3>실적 캘린더</h3><span class="pill">${cal.length}개 예정</span></div>${rows}</div><div class="panel"><div class="section-head"><h3>기업 공시</h3><span class="pill">최근 ${Math.min(5,(state.disclosures||[]).length)}건</span></div>${ds}</div></div>`;
 }
 
@@ -10301,7 +10363,6 @@ function tickSeconds() {
   // 후반 밸런스: 60초마다 고액 자산 관리 수수료를 현금에서 차감하고, 현금 부족분은 대출로 전환합니다.
   if(state.marketSeconds % 60 === 0) chargeWealthFee();
   tickCalendar();
-  tickDisclosures();
 
   // 자산 추이 기록(15초 간격, 최근 45분)
   if(state.marketSeconds % 15 === 0){ recordAssetHistory(); recoverLaborCondition(); }
@@ -10354,13 +10415,12 @@ function tickMarket(){
   // 날짜는 실제 시각으로 정해지므로, 접속하지 않은 동안 지난 날짜도 첫 틱에서 한 번에 반영합니다.
   const dayIndex=marketDayIndex();
   const slot=sharedIntradaySlot();
-  let dayRolled=false;
   stocks.forEach(s=>{
     const old=s.price;
     if(!Number.isFinite(+s.dayIndex) || +s.dayIndex!==dayIndex){
       // 날짜가 바뀌었으면 각자 가격이 아니라 그날의 공유 종가로 맞춥니다.
       // (자정 직후에는 아래 장중 계산의 경과 슬롯이 0이라 그대로 공유 종가입니다.)
-      if(catchUpStockDays(s, dayIndex)) dayRolled=true;
+      catchUpStockDays(s, dayIndex);
     }
     if(!isIndexFund(s)){
       // 장중 가격도 모두 같도록 그날의 공유 종가 ± 공유 5초 슬롯 잡음만 사용합니다.
@@ -10381,7 +10441,9 @@ function tickMarket(){
   });
   // 지수 ETF는 이번 틱에 갱신된 공유 장중 가격으로 계산한 지수를 따라갑니다.
   applyIndexFundIntraday(dayIndex);
-  if(dayRolled) ensureDailyBreadth(dayIndex);
+  // 오늘의 공유 뉴스·공시 이벤트를 같은 시각에 같은 문구로 내보냅니다.
+  // (오프라인 재생 중에는 지난 뉴스가 몰려 나오지 않도록 건너뜁니다.)
+  if(!OFFLINE_REPLAY) publishSharedMarketNews(dayIndex, slot);
   checkShortMargins();
   checkDebtStress();
   // 오프라인 재생 중에는 화면이 없으므로 렌더·알림을 건너뜁니다(가격 계산에는 영향 없음).
@@ -10389,36 +10451,6 @@ function tickMarket(){
   tickIPO();
   processOrders();
   if(!OFFLINE_REPLAY) update();
-}
-// 시장 전체가 같은 방향으로만 움직이면 게임이 단조로워지므로, 새 날에 모든
-// 종목이 하락한 경우 일부 종목은 당일 흐름을 소폭 반등시킵니다(최소 1종목 보장).
-function ensureDailyBreadth(dayIndex){
-  const list=stocks.filter(s=>!isIndexFund(s));
-  if(list.length<3 || !list.every(s=>s.dayRet<0)) return;
-  let changed=0;
-  list.forEach((s,i)=>{
-    if((i+dayIndex)%4!==0) return;
-    const prev=(+s.prevClose>0)?+s.prevClose:s.price;
-    const ret=Math.max(.005,Math.min(MAX_DAILY_GAIN,Math.abs(s.dayRet||0)*.25));
-    const p=clampDailyPrice(s,prev*(1+ret));
-    if(!(p>prev)) return;
-    s.price=p;
-    s.dayRet=(p-prev)/prev;
-    s.dayOpen=p;
-    s.lastMove=s.dayRet;
-    if(s.hist && s.hist.length) s.hist[s.hist.length-1]=p;
-    changed++;
-  });
-  if(changed) return;
-  const s=list.find(x=>x.price<stockPriceBounds(x).hi-0.001);
-  if(!s) return;
-  const prev=(+s.prevClose>0)?+s.prevClose:s.price;
-  const p=clampDailyPrice(s,prev*(1+.01));
-  s.price=p;
-  s.dayRet=prev>0?(p-prev)/prev:0;
-  s.dayOpen=p;
-  s.lastMove=s.dayRet;
-  if(s.hist && s.hist.length) s.hist[s.hist.length-1]=p;
 }
 
 function marketEventsAndNews() {

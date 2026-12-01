@@ -858,14 +858,18 @@ const RESET = total => `
   check('첫 기업 인수 업적', g.run('state.achievements.first_acquisition') === true);
 
   const originalRandom = Math.random;
-  g.run(`
-    state.news=[]; stocks.forEach(s=>{s.own=0;s.price=s.start});
-    Math.random=()=>0.5; earningsSurprise();
-    1
-  `);
-  const earningsNews = g.run('state.news[0]');
-  check('실적 발표에 매출·영업이익 포함', typeof earningsNews === 'string' && earningsNews.includes('매출') && earningsNews.includes('영업이익') && earningsNews.includes('주가'), earningsNews);
-  check('실적 발표는 공유 가격을 직접 바꾸지 않음', g.run('stocks.every(s=>s.price===s.start)') === true);
+  const tapeEvent = g.run(`(()=>{
+    const d=marketDayIndex();
+    const plan=sharedEventPlan(d).list;
+    const ev=plan.find(e=>e.scope==='stock')||plan[0];
+    const target=ev.stockId?stock(ev.stockId):(ev.sector?stocks.find(x=>!isIndexFund(x)&&sharedSectorOf(x)===ev.sector):stocks.find(x=>!isIndexFund(x)));
+    const before=sharedEventShock(target,d,ev.slot-1), after=sharedEventShock(target,d,ev.slot);
+    state.news=[];
+    _sharedNewsCursor={day:-1,upTo:-1};
+    publishSharedMarketNews(d,Math.floor(dayStartMs(d)/SHARED_TICK_MS)+ev.slot);
+    return {ratio:after/before,pct:ev.pct,news:state.news[0]||''};
+  })()`);
+  check('공유 뉴스 이벤트가 뉴스와 가격에 함께 반영', Math.sign(tapeEvent.ratio-1)===Math.sign(tapeEvent.pct) && tapeEvent.ratio!==1 && tapeEvent.news.includes('['), `${tapeEvent.ratio.toFixed(4)} / ${tapeEvent.news.slice(0,30)}`);
   Math.random = originalRandom;
 
   try {

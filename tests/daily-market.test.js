@@ -194,12 +194,14 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   check('30일 연속 상승에도 +2,300%가 나오지 않음', ratios2.every(r => r < 3.01), Math.max(...ratios2));
 }
 
-// ── 모든 종목이 같은 방향으로만 움직이지 않음 ───────
+// ── 플레이어별 보정 없이 공유 종가만 사용 ───────────
+// 예전 ensureDailyBreadth는 틱 끝에 일부 종목 가격을 바꿨지만, 다음 틱의 공유
+// 장중 가격이 덮어써 실제로는 남지 않았습니다. 지금은 그 보정 자체를 없앴습니다.
 {
   const g = createGame();
   g.run('dailyMarketReturn=()=>0; dailyStockReturn=()=>-0.5; setDayClock(dayStartMs(1)+1000); tickMarket(); 1');
-  const rets = g.run('stocks.filter(s=>!isIndexFund(s)).map(s=>s.dayRet)');
-  check('전 종목 하락일에도 일부 종목은 상승', rets.some(r => r > 0) && rets.some(r => r < 0), rets.map(r => (r * 100).toFixed(1)).join(','));
+  const ok = g.run(`(()=>{ const d=marketDayIndex(); return stocks.filter(s=>!isIndexFund(s)).every(s=>{ const prev=+s.prevClose, close=sharedDayClose(s,d); const want=prev>0?(close-prev)/prev:0; return Math.abs(s.dayRet-want)<1e-12 && s.price===close; }); })()`);
+  check('플레이어별 일일 보정 없이 공유 종가만 사용', ok === true);
 }
 
 // ── 며칠째인지 · 다음 날까지 남은 시간 ────────────
@@ -336,6 +338,32 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   const n2 = g.run('previewToasts()');
   check('알림을 모두 꺼도 미리보기는 동작', n2 === 5, n2);
   check('라벨에 현재 값 노출', g.run('toastPreviewLabel()') === '2초 · 5개', g.run('toastPreviewLabel()'));
+}
+
+// ── 공유 뉴스·공시 이벤트 ────────────────────
+{
+  const g = createGame();
+  const r = g.run(`(()=>{
+    const d=marketDayIndex();
+    const plan=sharedEventPlan(d);
+    const again=sharedEventPlan(d);
+    const ev=plan.list.find(e=>e.kind==='disclosure')||plan.list.find(e=>e.kind==='earnings')||plan.list.find(e=>e.kind==='news');
+    const s=ev&&ev.stockId?stock(ev.stockId):stocks.find(x=>!isIndexFund(x));
+    const before=sharedEventShock(s,d,ev.slot-1), after=sharedEventShock(s,d,ev.slot);
+    return {count:plan.list.length,stable:again.list.length===plan.list.length&&again.list[0].slot===plan.list[0].slot,
+      sorted:plan.list.every((e,i,a)=>i===0||a[i-1].slot<=e.slot),ratio:after/before,pct:ev.pct};
+  })()`);
+  check('하루 공유 이벤트 테이프가 고정 생성', r.count >= 20 && r.stable && r.sorted, `${r.count}개`);
+  check('이벤트 슬롯부터 해당 종목에 가격 충격 반영', r.ratio !== 1 && Math.sign(r.ratio - 1) === Math.sign(r.pct), `${r.ratio.toFixed(4)} vs ${r.pct}`);
+
+  const other = createGame();
+  const body = `(()=>{ state.news=[]; state.disclosures=[]; _sharedNewsCursor={day:-1,upTo:-1}; const d=marketDayIndex(); const plan=sharedEventPlan(d).list; const ev=plan.find(e=>e.kind==='disclosure')||plan[0]; publishSharedMarketNews(d,Math.floor(dayStartMs(d)/SHARED_TICK_MS)+ev.slot); return {news:state.news[0]||'',disc:state.disclosures[0]||null}; })()`;
+  const n1 = g.run(body), n2 = other.run(body);
+  check('같은 슬롯이면 뉴스·공시 문구도 동일', n1.news === n2.news && n1.news.length > 0, n1.news.slice(0, 40));
+  check('공유 공시는 공시 기록에도 남음', !!n1.disc && n1.disc.text.length > 0 && n1.disc.title.length > 0, n1.disc && n1.disc.title);
+
+  const playback = g.run(`(()=>{ const d=marketDayIndex(); const ev=sharedEventPlan(d).list.find(e=>e.scope==='stock')||sharedEventPlan(d).list[0]; const s=ev.stockId?stock(ev.stockId):stocks.find(x=>!isIndexFund(x)); const start=Math.floor(dayStartMs(d)/SHARED_TICK_MS); return {a:sharedIntradayPrice(s,d,start+ev.slot-1),b:sharedIntradayPrice(s,d,start+ev.slot)}; })()`);
+  check('장중 공유 가격에도 이벤트가 반영됨', playback.a !== playback.b, `${playback.a}→${playback.b}`);
 }
 
 console.log(`\n${pass}/${pass + fail} 통과`);
