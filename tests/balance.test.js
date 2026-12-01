@@ -38,7 +38,6 @@ function simulate(seed, seconds) {
       tickSeconds();
       if(t%15===0){ tickAlt(); interest(); }
       if(t%5===0){ tickMarket(); updateFX(); }
-      if(t%7===0) marketEventsAndNews();
       if(t>=nextLabor){ state.cash+=45000; state.labor.shifts++; nextLabor+=30; }
       if(t>=nextInvest){
         const etf=stock('market_etf');

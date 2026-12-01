@@ -421,7 +421,7 @@ function check(name, ok, detail) {
 // ── 공유 시장 · 자동 매수 차단 ─────────────────────
 {
   // 난수 시드가 다른 두 플레이어가 같은 게임 시각에서 정확히 같은 시장을 보는지 확인합니다.
-  const step = sec => `state.marketSeconds=${sec}; if(${sec}%5===0) tickMarket(); if(${sec}%15===0) tickAlt(); if(${sec}%7===0) marketEventsAndNews(); if(${sec}%15===0) updateFX(); 1`;
+  const step = sec => `state.marketSeconds=${sec}; if(${sec}%5===0) tickMarket(); if(${sec}%15===0) tickAlt(); if(${sec}%15===0) updateFX(); 1`;
   const a = createGame(101), b = createGame(202);
   for (let sec = 1; sec <= 1200; sec++) { a.run(step(sec)); b.run(step(sec)); }
   const sig = g => g.run(`JSON.stringify({p:stocks.map(s=>s.price),alt:state.altPrices,fx:fx.usd,news:state.news.slice(0,4),eco:[state.economy.phase,state.economy.baseRate]})`);
@@ -493,7 +493,7 @@ function check(name, ok, detail) {
   const a = createGame(61), b = createGame(62);
   const setup = `stocks.forEach(s=>{s.price=s.start; s.own=0}); products.forEach(p=>{p.amount=0;p.rate=0}); state.cash=10000000; state.marketSeconds=0; 1`;
   a.run(setup); b.run(setup);
-  a.run(`(()=>{ for(let i=1;i<=3600;i++){ state.marketSeconds++; if(state.marketSeconds%15===0) tickAlt(); if(state.marketSeconds%5===0){ tickMarket(); updateFX(); } if(state.marketSeconds%7===0) marketEventsAndNews(); } return 1; })()`);
+  a.run(`(()=>{ for(let i=1;i<=3600;i++){ state.marketSeconds++; if(state.marketSeconds%15===0) tickAlt(); if(state.marketSeconds%5===0){ tickMarket(); updateFX(); } } return 1; })()`);
   b.run('replayOfflineMarket(3600)');
   check('오프라인 재생 결과 = 온라인 진행 결과', a.run('JSON.stringify(stocks.map(s=>s.price))') === b.run('JSON.stringify(stocks.map(s=>s.price))'));
   check('오프라인 재생도 환율·부동산에 동일하게 반영', a.run('fx.usd') === b.run('fx.usd') && a.run('JSON.stringify(state.altPrices)') === b.run('JSON.stringify(state.altPrices)'));

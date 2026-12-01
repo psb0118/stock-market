@@ -267,15 +267,15 @@ const g = createGame();
     state.autoIncome={mode:'auto',pending:0,detail:{},skipped:0};
     state.auto={enabled:true,autoSell:false,takeProfit:0,stopLoss:0,every:180,stockPct:0,minCash:0,goldPct:0,estatePct:0};
     state.lastSeen=Date.now()-600*1000;
-    const realTickMarket=tickMarket, realNews=marketEventsAndNews, realAutoInvest=autoInvest;
-    tickMarket=()=>{}; marketEventsAndNews=()=>{};
+    const realTickMarket=tickMarket, realAutoInvest=autoInvest;
+    tickMarket=()=>{};
     autoInvest=()=>{ if(state.marketSeconds===180){ s.own=1000; return 1; } return 0; };
     try{
       const rep=applyOfflineProgress();
       const expected=s.price*1000*stockDailyDividendRate(s)*DIVIDEND_EVERY/REAL_DAY_SECONDS*rebirthBonus("dividend",.03)*4;
       return {sec:rep.sec, dividends:rep.dividends, expected, own:s.own, detail:rep.divDetail};
     } finally {
-      tickMarket=realTickMarket; marketEventsAndNews=realNews; autoInvest=realAutoInvest;
+      tickMarket=realTickMarket; autoInvest=realAutoInvest;
     }
   })()`);
   check('자동 적립 주식은 매수 시점 이후만 배당 정산',

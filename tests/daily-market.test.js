@@ -366,5 +366,28 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   check('장중 공유 가격에도 이벤트가 반영됨', playback.a !== playback.b, `${playback.a}→${playback.b}`);
 }
 
+// ── 시황 속보·대형 경제 기류도 공유 슬롯으로 발행 ──
+{
+  const a = createGame(21), b = createGame(22);
+  b.run('state.marketSeconds=7200; 1'); // 플레이 시간이 다른 플레이어
+  const step = extra => `(()=>{
+    var sharedTestSlot=20000;
+    sharedIntradaySlot=()=>Math.floor(dayStartMs(marketDayIndex())/SHARED_TICK_MS)+sharedTestSlot;
+    state.news=[]; tickIPO=()=>{};
+    for(let i=0;i<${extra};i++) tickMarket();
+    tickMarket();                 // 현재 버킷으로 커서 초기화
+    sharedTestSlot+=120; tickMarket(); // 시황 속보 버킷 경과
+    sharedTestSlot+=540; tickMarket(); // 산업 뉴스 버킷 경과
+    return state.news;
+  })()`;
+  const newsA = a.run(step(1)), newsB = b.run(step(40));
+  check('같은 시각이면 뉴스 목록이 완전히 동일', JSON.stringify(newsA) === JSON.stringify(newsB), `${newsA.length}건 / ${newsB.length}건`);
+  check('시황 속보가 공유 슬롯으로 발행됨', newsA.some(n => n.includes('[시황 속보]')), newsA.find(n => n.includes('시황 속보')) || '');
+  check('공유 테이프 이벤트가 뉴스에 포함됨', newsA.some(n => /\[(🌟|📈|📉|🏭|📰|📑|📊)/.test(n)), newsA.length);
+
+  const macroDay = a.run(`(()=>{ for(let d=0;d<400;d++){ const ev=sharedEventPlan(d).list.find(e=>e.kind==='macro'); if(ev) return {d,slot:ev.slot,scope:ev.scope,pct:ev.pct}; } return null; })()`);
+  check('대형 경제 기류가 공유 이벤트 테이프에 있음', !!macroDay && macroDay.scope === 'market' && Math.abs(macroDay.pct) >= .02, macroDay && `day ${macroDay.d} · ${(macroDay.pct * 100).toFixed(1)}%`);
+}
+
 console.log(`\n${pass}/${pass + fail} 통과`);
 process.exit(fail ? 1 : 0);

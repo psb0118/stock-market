@@ -54,7 +54,6 @@ const STEP = `
       tickSeconds();
       if (state.marketSeconds % 15 === 0) tickAlt();
       if (state.marketSeconds % 5 === 0) { tickMarket(); updateFX(); }
-      if (state.marketSeconds % 7 === 0) marketEventsAndNews();
       if (state.marketSeconds % 15 === 0) interest();
     }
     stocks.filter(s => !s.indexPower).forEach(s => {

@@ -70,7 +70,6 @@ function simulate(seed, days) {
       run('tickSeconds(); 1');
       if (sec % 15 === 0) run('tickAlt(); 1');
       if (sec % 5 === 0) { run('tickMarket(); updateFX(); 1'); }
-      if (sec % 7 === 0) run('marketEventsAndNews(); 1');
       if (sec % 15 === 0) run('interest(); 1');
     }
     if (SNAPSHOTS.includes(day)) {

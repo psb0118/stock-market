@@ -82,7 +82,6 @@ function simulate(seed, seconds) {
     run('tickSeconds(); 1');
     if (t % 15 === 0) run('tickAlt(); 1');
     if (t % 5 === 0) { run('tickMarket(); updateFX(); 1'); }
-    if (t % 7 === 0) run('marketEventsAndNews(); 1');
     if (t % 15 === 0) run('interest(); 1');
     if (t >= nextLabor) {
       run(`state.cash+=${LABOR_PAY}; state.labor.shifts++; 1`);
