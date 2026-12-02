@@ -1418,22 +1418,55 @@ function syncSharedEconomy(day, slot){
 // 24시간제의 절대 창 번호. 같은 (날짜, 창)이면 누구나 같은 공모주를 봅니다.
 function ipoCycleIndex(day, win){ return Math.max(0,Math.floor(+day||0))*24+Math.max(0,Math.floor(+win||0)); }
 // 7종목 풀을 세대별로 다시 내보내 공모주 상장이 끊기지 않게 합니다.
-// 1세대는 원래 종목·id를 그대로 쓰고, 그 뒤에는 세대별 시리즈명('로봇테크 리츠')과 새 id를 씁니다.
-// 세대가 올라가도 화면에 보이는 이름은 짧게 유지합니다. 7종목 풀을 세대별로 돌려 쓰므로
-// 같은 시점에 동시 상장된 이름이 겹치지 않도록 세대마다 다른 시리즈명을 붙입니다
-// (상장 상한 16종목 안에서는 한 종목이 최대 3세대까지만 동시에 남습니다).
-const IPO_SERIES=[
-  {name:"리츠",code:"R"},{name:"파트너스",code:"P"},{name:"홀딩스",code:"H"},
-  {name:"벤처스",code:"V"},{name:"테크",code:"T"},{name:"글로벌",code:"G"},
-  {name:"인베스트",code:"I"},{name:"네트웍스",code:"N"},{name:"그룹",code:"U"},{name:"유니온",code:"O"}
-];
+// 1세대는 원래 종목·id를 그대로 쓰고, 그 뒤에는 종목 테마에 맞는 시리즈명('노바헬스 메디컬')과 새 id를 씁니다.
+// 7종목 풀을 세대별로 돌려 쓰므로 같은 시점에 동시 상장된 이름이 겹치지 않아야 합니다
+// (상장 상한 16종목 안에서는 한 종목이 최대 3세대만 동시에 남습니다).
+// 같은 이름이 며칠마다 다시 보이지 않으면서 화면에는 짧게 보이도록, 테마 단어를 1개 → 2개
+// 순서로만 채웁니다. 36개 단어 기준 한 종목에 36 + 36×35 = 1,296가지 이름이 나오고,
+// 2단어(종목명 포함 3단어)까지는 오늘 세대(1152)를 포함해 1년치가 넘습니다.
+const IPO_SERIES_WORDS={
+  ipo_med:["메디컬","바이오","임상","파마","셀","랩스","테라퓨틱스","사이언스","클리닉","진단","케어","신약","백신","항체","유전체","면역","단백질","세포","분석","정밀","헬스케어","메디신","바이오텍","제약","생체","의료","나노","리서치","테라피","팜","센터","랩","헬스랩","바이오스","솔루션","파트너스"],
+  ipo_game:["스튜디오","인터랙티브","크래프트","아케이드","플레이","월드","넥서스","랩","소프트","엔터","파티","코믹","모바일","라이브","레벨","퀘스트","리그","아레나","하이브","스토리","갤럭시","히어로","판타지","레이싱","스포츠","퍼즐","캐주얼","인디","크리에이티브","랩스","스퀘어","도트","조이","플러스","파트너스","솔루션"],
+  ipo_food:["키친","테이블","델리","베이커리","농원","수산","발효","장인","전통","프레시","그로서","다이닝","한식","양조","정육","청과","유제품","제과","커피","소스","반찬","김치","떡","면","농산","축산","유통","셰프","레시피","파트너스","그룹","농장","식탁","전원","주방","먹거리"],
+  ipo_robot:["로보틱스","모션","오토메이션","메카","드론","센서","자동화","모터","머신","비전","정밀","스마트","기어","서보","산업","협동","자율","인지","제어","구동","조립","물류","솔루션","시스템","엔지니어링","메카트로닉스","피킹","휴머노이드","모빌리티","팩토리","스케일","파트너스","랩","넥서스","플러스","그리퍼"],
+  ipo_energy:["솔라","재생","에너지","그리드","에코","배터리","수소","풍력","전력","태양광","리뉴","하이드로","연료","충전","저장","인버터","가스","지열","조력","탄소","제로","청정","전지","발전","송전","솔루션","인프라","테크","파트너스","랩","유틸리티","마이크로","스마트","넥서스","플러스","팩토리"],
+  ipo_fin:["인베스트","파트너스","홀딩스","벤처스","자산운용","증권","저축","핀테크","트러스트","리츠","크레딧","얼라이언스","은행","보험","연금","자산","투자","펀드","리스","금융","결제","솔루션","로보","그룹","파이낸스","뱅크","세이빙","리더스","크라우드","스톡","채권","외환","애널리틱스","인사이트","넥서스","플러스"],
+  ipo_cloud:["데이터","서버","네트웍스","시스템즈","소프트","플랫폼","스택","컴퓨트","스토리지","엣지","링크","웍스","게이트웨이","클러스터","호스팅","시큐어","스케일","파이프","레이어","허브","메시","코어","넥서스","브릿지","스위치","캐시","노드","큐브","베이스","랩스","아키텍트","백업","모니터","인사이트","넷","플러스"]
+};
+const IPO_SERIES_FALLBACK=["인베스트","파트너스","홀딩스","테크","글로벌","네트웍스","벤처스","그룹","유니온","캐피탈"];
+// n개 단어 중 len개를 겹치지 않게 뽑는 순열을 사전순으로 나열했을 때 p번째 조합입니다.
+function ipoSeriesPick(p,len,n){
+  const used=[],out=[]; let rest=p;
+  for(let pos=0;pos<len;pos++){
+    let block=1;
+    for(let i=1;i<len-pos;i++) block*=n-pos-i;
+    const idx=Math.floor(rest/block); rest%=block;
+    const avail=[]; for(let i=0;i<n;i++) if(!used.includes(i)) avail.push(i);
+    used.push(avail[idx]); out.push(avail[idx]);
+  }
+  return out;
+}
+// 세대 순서(k)를 테마 단어 조합으로 바꿉니다. 단어 1개 → 2개 → 3개 순서로 채웁니다.
+function ipoSeriesLabel(base,k){
+  const words=IPO_SERIES_WORDS[base.id]||IPO_SERIES_FALLBACK;
+  const n=words.length;
+  let ord=Math.max(0,Math.floor(+k||0));
+  for(let len=1;len<=n;len++){
+    let count=1; for(let i=0;i<len;i++) count*=(n-i);
+    if(ord<count) return ipoSeriesPick(ord,len,n).map(i=>words[i]).join(" ");
+    ord-=count;
+  }
+  return words.slice(0,2).join(" ");
+}
 function ipoDefForCycle(cycle){
   const c=Math.max(0,Math.floor(+cycle||0));
   const base=IPO_POOL[((c%IPO_POOL.length)+IPO_POOL.length)%IPO_POOL.length];
   const gen=Math.floor(c/IPO_POOL.length);
   if(gen<=0) return base;
-  const series=IPO_SERIES[(gen-1)%IPO_SERIES.length];
-  return Object.assign({},base,{id:`${base.id}_g${gen}`,name:`${base.name} ${series.name}`,ticker:`${base.ticker}${series.code}`});
+  const k=gen-1;
+  // 티커는 짧게 유지하려고 세대 순서를 알파벳 한 글자로 붙입니다(동시 상장분은 항상 서로 다름).
+  const code=String.fromCharCode(65+(k%26));
+  return Object.assign({},base,{id:`${base.id}_g${gen}`,name:`${base.name} ${ipoSeriesLabel(base,k)}`,ticker:`${base.ticker}${code}`});
 }
 // 저장된 상장 id(예: ipo_robot_g2)에서 정의를 되살립니다.
 function ipoDefById(id){

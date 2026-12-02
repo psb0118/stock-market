@@ -463,6 +463,20 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   const seriesNames = names.filter(n => n.id.startsWith('ipo_med')).map(n => n.name);
   check('같은 종목의 세대별 이름이 서로 다름', seriesNames.length === 3 && new Set(seriesNames).size === 3, seriesNames.join(' / '));
 
+  const themed = g.run(`(()=>{ const bad=[]; for(let i=0;i<60;i++){ const p=sharedIpoDayDef(0,i); const m=/^(.+?)_g\\d+$/.exec(p.def.id); if(!m) continue; const base=IPO_POOL.find(b=>b.id===m[1]); const words=IPO_SERIES_WORDS[m[1]]||IPO_SERIES_FALLBACK; const suffix=p.def.name.slice(base.name.length+1).split(' '); if(!suffix.every(w=>words.includes(w))) bad.push(p.def.name); } return bad; })()`);
+  check('세대 이름이 종목 테마 단어로만 구성', themed.length === 0, themed.slice(0, 3).join(' / ') || '테마 단어만 사용');
+
+  const many = g.run(`(()=>{ const seen=new Set(); let dup=0, numbered=0, maxWords=0; for(let g2=1;g2<=1200;g2++){ const d=ipoDefForCycle(g2*IPO_POOL.length); if(seen.has(d.name)) dup++; seen.add(d.name); if(/\\d/.test(d.name)||d.name.includes('호')) numbered++; maxWords=Math.max(maxWords, d.name.split(' ').length); } return {total:seen.size, dup, numbered, maxWords, last:ipoDefForCycle(1200*IPO_POOL.length).name, today:ipoDefForCycle(336*24+3).name}; })()`);
+  check('같은 종목 이름이 1,200세대 동안 반복되지 않음', many.dup === 0 && many.total === 1200, `고유 ${many.total}/1200 · 마지막 ${many.last}`);
+  check('높은 세대에서도 이름에 번호가 붙지 않음', many.numbered === 0, `번호 붙은 이름 ${many.numbered}건`);
+  check('이름은 종목명 포함 세 단어 이하', many.maxWords <= 3, `최대 ${many.maxWords}단어 · 오늘 예시 ${many.today}`);
+
+  const pools = g.run(`(()=>{ const bad=[]; Object.keys(IPO_SERIES_WORDS).forEach(id=>{ const w=IPO_SERIES_WORDS[id]; if(w.length<36) bad.push(id+':'+w.length+'개'); if(new Set(w).size!==w.length) bad.push(id+':중복'); }); return bad; })()`);
+  check('테마 단어 풀은 36개 이상이고 중복 없음', pools.length === 0, pools.join(' / ') || '7종목 × 36단어');
+
+  const overlap = g.run(`(()=>{ const bad=[]; Object.keys(IPO_SERIES_WORDS).forEach(id=>{ const base=IPO_POOL.find(b=>b.id===id); if(!base) { bad.push(id+':풀 없음'); return; } IPO_SERIES_WORDS[id].forEach(w=>{ if(base.name.includes(w)) bad.push(base.name+':'+w); }); }); return bad; })()`);
+  check('종목 이름과 겹치는 테마 단어가 없음', overlap.length === 0, overlap.join(' / ') || '겹침 없음');
+
   const left = g.run(`(()=>{ const d=0; const at=(h,m)=>{ setDayClock(dayStartMs(d)+h*3600*1000+m*60*1000); return ipoWindowSecondsLeft(); }; return {a:at(10,5), b:at(10,25), c:at(10,59)}; })()`);
   check('다음 공모주까지 남은 시간 계산', left.a === 55 * 60 && left.b === 35 * 60 && left.c === 60, `${left.a}/${left.b}/${left.c}`);
 
