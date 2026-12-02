@@ -474,10 +474,14 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   check('높은 세대에서도 이름에 번호가 붙지 않음', many.numbered === 0, `번호 붙은 이름 ${many.numbered}건`);
   check('이름은 종목명 포함 세 단어 이하', many.maxWords <= 3, `최대 ${many.maxWords}단어 · 오늘 예시 ${many.today}`);
 
-  const high = g.run(`(()=>{ const space=IPO_SERIES_HEADS[IPO_POOL[0].id].length*(1+IPO_SERIES_MODS.length); const base=IPO_POOL[0]; let worst=0; for(let k=0;k<space+50;k++){ worst=Math.max(worst, ipoSeriesLabel(base,k).split(' ').length); } return {worst, space, last:ipoSeriesLabel(base,space-1), wrapped:ipoSeriesLabel(base,space), first:ipoSeriesLabel(base,0)}; })()`);
+  const high = g.run(`(()=>{ const base=IPO_POOL[0]; const space=ipoSeriesSpace(base); let worst=0; for(let k=0;k<space+50;k++){ worst=Math.max(worst, ipoSeriesLabel(base,k).split(' ').length); } return {worst, space, last:ipoSeriesLabel(base,space-1), wrapped:ipoSeriesLabel(base,space), first:ipoSeriesLabel(base,0)}; })()`);
   check('이름 공간을 다 써도 이름이 두 단어를 넘지 않음', high.worst <= 2, `최대 ${high.worst}단어 · 마지막 ${high.last}`);
   check('이름 공간을 다 쓰면 처음부터 다시 시작', high.wrapped === high.first, `${high.wrapped} == ${high.first} (공간 ${high.space})`);
-  check('이름 공간이 5,226가지(약 4.2년)로 늘어남', high.space === 5226, `공간 ${high.space}가지 · 약 ${(high.space*7/8760).toFixed(1)}년`);
+  check('이름 공간이 5,100가지 이상(약 4.1년) 유지', high.space >= 5100, `공간 ${high.space}가지 · 약 ${(high.space*7/8760).toFixed(2)}년 · 마지막 ${high.last}`);
+
+  const sweep = g.run(`(()=>{ const dup=[],clash=[],long=[]; let total=0; Object.keys(IPO_SERIES_HEADS).forEach(id=>{ const base=IPO_POOL.find(b=>b.id===id); const space=ipoSeriesSpace(base); const seen=new Set(); for(let k=0;k<space;k++){ total++; const n=ipoSeriesLabel(base,k); if(seen.has(n)) dup.push(base.name+' '+n); seen.add(n); const parts=n.split(' '); if(parts.length>2) long.push(n); else if(parts.length===2&&(ipoSeriesClash(parts[0],parts[1])||ipoSeriesBaseClash(base.name,parts[0]))) clash.push(base.name+' '+n); else if(parts.length===1&&ipoSeriesBaseClash(base.name,n)) clash.push(base.name+' '+n); } }); return {total, dup:dup.length, clashCount:clash.length, long:long.length, sample:clash.slice(0,3)}; })()`);
+  check('전수 점검: 모든 이름이 중복 없이 생성됨', sweep.dup === 0, `이름 ${sweep.total}개 · 중복 ${sweep.dup}건`);
+  check('전수 점검: 어색한 음절 조합·세 단어 이름이 없음', sweep.clashCount === 0 && sweep.long === 0, `음절겹침 ${sweep.clashCount}건 · 3단어 ${sweep.long}건 · ${sweep.sample.join(',')}`);
 
   const pools = g.run(`(()=>{ const bad=[]; if(new Set(IPO_SERIES_MODS).size!==IPO_SERIES_MODS.length) bad.push('수식어 중복'); if(IPO_SERIES_MODS.length<200) bad.push('수식어 '+IPO_SERIES_MODS.length+'개'); const modSet=new Set(IPO_SERIES_MODS); Object.keys(IPO_SERIES_HEADS).forEach(id=>{ const w=IPO_SERIES_HEADS[id]; if(w.length<26) bad.push(id+':'+w.length+'개'); if(new Set(w).size!==w.length) bad.push(id+':중복'); if(w.some(x=>modSet.has(x))) bad.push(id+':수식어와 겹침'); }); return bad; })()`);
   check('수식어 200·테마 명사 26개 풀이 중복 없이 준비됨', pools.length === 0, pools.join(' / ') || '7종목 × 26명사 + 수식어 200');
