@@ -1289,6 +1289,8 @@ const SHARED_DISCLOSURES=[
 {title:"회계 정정",pct:-.024,text:"분기 재무제표 정정 공시를 제출했습니다."},
 {title:"신제품 공개",pct:.016,text:"차세대 제품 공개와 양산 일정을 발표했습니다."}
 ];
+// 업종 뉴스·업종 이벤트가 함께 쓰는 구간 목록입니다(순서가 뉴스 선택에도 쓰입니다).
+const SHARED_SECTOR_BUCKETS=["AI·반도체","2차전지·에너지","바이오","우주·로봇","플랫폼·콘텐츠","화학·소재","조선·기계","유통·물류","통신·네트워크","미디어·콘텐츠"];
 function sharedSectorOf(s){
   const th=String((s&&s.theme)||"");
   if(/AI|반도체|HBM|GPU|데이터/.test(th)) return "AI·반도체";
@@ -1296,6 +1298,11 @@ function sharedSectorOf(s){
   if(/바이오|헬스/.test(th)) return "바이오";
   if(/로봇|우주|위성/.test(th)) return "우주·로봇";
   if(/클라우드|검색|플랫폼|콘텐츠|서비스|디지털/.test(th)) return "플랫폼·콘텐츠";
+  if(/화학|소재|철강|금속/.test(th)) return "화학·소재";
+  if(/조선|기계|중공업/.test(th)) return "조선·기계";
+  if(/물류|유통|운송/.test(th)) return "유통·물류";
+  if(/통신|5G|네트워크/.test(th)) return "통신·네트워크";
+  if(/미디어|광고|방송/.test(th)) return "미디어·콘텐츠";
   return "시장 전반";
 }
 const _sharedEventCache=new Map();
@@ -10545,7 +10552,7 @@ function publishSharedSectorNews(day, slot){
   _sharedSectorCursor.bucket=bucket;
   if(bucket<1) return;
   if(worldRand("sectornews",d,bucket,1)>=.5) return;
-  const sectors=["AI","반도체","배터리","우주","디지털 자산"];
+  const sectors=SHARED_SECTOR_BUCKETS;
   const sector=sectors[Math.floor(worldRand("sectornews",d,bucket,2)*sectors.length)];
   const up=worldRand("sectornews",d,bucket,3)<.5;
   publishBreakingNews("📈 산업 뉴스", `${sector} 업종에 ${up?"매수세":"차익 실현"}가 몰리고 있습니다.`);

@@ -890,6 +890,49 @@ const RESET = total => `
     Math.random = originalRandom;
   }
 
+  // ── 새 테마(정밀화학·조선·물류·통신·미디어·철강) 업종 뉴스 매핑 ──
+  {
+    const NEW_IDS = "['daesung_chem','sejong_heavy','haneul_logis','bluefin_bio','kona_telecom','orbit_media','jeil_steel']";
+    const mapped = g.run(`${NEW_IDS}.map(id=>sharedSectorOf(stock(id))).join('/')`);
+    check('신규 국내 종목이 의도한 업종 구간으로 매핑', mapped === ['화학·소재','조선·기계','유통·물류','바이오','통신·네트워크','미디어·콘텐츠','화학·소재'].join('/'), mapped);
+    check('업종 구간 목록이 10개이고 중복이 없음', g.run('SHARED_SECTOR_BUCKETS.length===10 && new Set(SHARED_SECTOR_BUCKETS).size===SHARED_SECTOR_BUCKETS.length') === true, g.run('SHARED_SECTOR_BUCKETS.length'));
+    check('모든 종목이 업종 구간 안에 속함', g.run('stocks.filter(s=>!isIndexFund(s)&&!s.ipo).every(s=>{const b=sharedSectorOf(s);return b==="시장 전반"||SHARED_SECTOR_BUCKETS.includes(b);})') === true);
+    check('신규 종목은 시장 전반으로 남지 않음', g.run(`${NEW_IDS}.every(id=>sharedSectorOf(stock(id))!=='시장 전반')`) === true);
+
+    const pickNewSector = `(()=>{
+      const NEW=['화학·소재','조선·기계','유통·물류','통신·네트워크','미디어·콘텐츠'], d=0;
+      for(let b=1;b<3000;b++){
+        if(worldRand("sectornews",d,b,1)>=.5) continue;
+        const sector=SHARED_SECTOR_BUCKETS[Math.floor(worldRand("sectornews",d,b,2)*SHARED_SECTOR_BUCKETS.length)];
+        if(NEW.includes(sector)) return {bucket:b, sector};
+      }
+      return null;
+    })()`;
+    const hit = g.run(pickNewSector);
+    check('새 업종이 선택되는 산업 뉴스 버킷이 존재', !!hit && g.run('SHARED_SECTOR_BUCKETS.includes("'+((hit&&hit.sector)||'')+'")') === true, hit && `${hit.sector} · ${hit.bucket}번째 버킷`);
+
+    const published = g.run(`(()=>{
+      const hit=${pickNewSector}; if(!hit) return {ok:false};
+      const d=0, dayStart=Math.floor(dayStartMs(d)/SHARED_TICK_MS);
+      state.news=[]; _sharedSectorCursor={day:d,bucket:hit.bucket-1};
+      publishSharedSectorNews(d, dayStart+hit.bucket*SHARED_SECTOR_NEWS_SLOTS);
+      const text=state.news[0]||'';
+      return {ok:text.includes('[📈 산업 뉴스]') && text.includes(hit.sector) && text.includes('업종'), sector:hit.sector, text};
+    })()`);
+    check('산업 뉴스가 새 업종 문구로 발행됨', published.ok === true, `${published.sector || '-'} · ${(published.text || '').slice(0, 48)}`);
+
+    const sectorNewsText = gg => gg.run(`(()=>{
+      const hit=${pickNewSector}; if(!hit) return '';
+      const d=0, dayStart=Math.floor(dayStartMs(d)/SHARED_TICK_MS);
+      state.news=[]; _sharedSectorCursor={day:d,bucket:hit.bucket-1};
+      publishSharedSectorNews(d, dayStart+hit.bucket*SHARED_SECTOR_NEWS_SLOTS);
+      return state.news[0]||'';
+    })()`);
+    const sectorA = createGame(), sectorB = createGame();
+    const textA = sectorNewsText(sectorA), textB = sectorNewsText(sectorB);
+    check('같은 슬롯이면 새 업종 뉴스도 완전히 동일', textA.length > 0 && textA === textB, textA.slice(0, 48));
+  }
+
   g.run(`
     state.journal=[]; state.cash=10000000; state.usd=0; state.loan=0;
     state.estate={}; state.company=null; products.forEach(p=>p.amount=0);
