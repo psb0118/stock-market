@@ -258,6 +258,7 @@ function check(name, ok, detail) {
   const g = createGame(15);
   const ipo = g.run(`(()=>{
     state.cash=50000000; state.ipo={offer:null,nextAt:0,history:[]};
+    setDayClock(dayStartMs(marketDayIndex())+10*3600*1000);
     tickIPO(); const offer=ensureIPO().offer;
     document.getElementById('ipo-amount').value='1000000'; subscribeIPO();
     const mine=ensureIPO().offer.mine; closeIPO();

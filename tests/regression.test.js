@@ -517,15 +517,12 @@ const RESET = total => `
   g.run('state.marketSeconds=180; state.marketOpen=false; state.paused=false; updateSpeedUI(); 1');
   check('재개 시 시장 바 즉시 복원', g.run("document.getElementById('marketTimeBar').textContent").includes('휴장 중'));
 
-  // 경기 전환 타이머는 tickAlt(15게임초)마다 15초씩 줄어야 합니다.
-  g.run(`
-    state.economy={phase:'중립',baseRate:.03,cycleLeft:30,rateAdj:0};
-    state.marketSeconds=60; state.estate={}; state.company=null;
-    state.metals={gold:{qty:0,avg:0},silver:{qty:0,avg:0}};
-    state.rewardedGrade=7; tickAlt();
-    1
-  `);
-  check('경기 전환 타이머 15초 감소', g.run('state.economy.cycleLeft') === 15, g.run('state.economy.cycleLeft'));
+  // 경제 지표도 벽시계 슬롯에서 고정됩니다(플레이 시간과 무관).
+  g.run('state.marketSeconds=6000; setDayClock(dayStartMs(0)+3*3600*1000); tickMarket(); 1');
+  const ecoA = g.run('JSON.stringify(state.economy)');
+  const ecoB = createGame().run('state.marketSeconds=60; setDayClock(dayStartMs(0)+3*3600*1000); tickMarket(); JSON.stringify(state.economy)');
+  check('같은 슬롯이면 경제 지표 동일', ecoA === ecoB, ecoA.slice(0, 70));
+  check('경제 지표가 유효 범위 안', g.run('["호황","중립","불황"].includes(state.economy.phase) && state.economy.baseRate>0 && state.economy.inflation>0 && state.economy.cycleLeft>=0 && state.economy.cycleLeft<=7200') === true, ecoA.slice(0, 70));
 
   // 전체 초기화는 경제 국면과 부동산 가격도 새 게임 기본값으로 돌려야 합니다.
   g.run('state.economy={phase:"호황",baseRate:.08,cycleLeft:7,rateAdj:.004}; state.altPrices={apt:999999999}; clearGame(true); 1');
@@ -873,24 +870,22 @@ const RESET = total => `
   Math.random = originalRandom;
 
   try {
-    g.run(`
-      state.news=[]; state.company=null; state.cash=1000000;
-      state.economy=Object.assign({},ECON_DEFAULT,{cycleLeft:15,phase:'중립',gdpGrowth:.02,unemployment:.035,inflation:.025});
-      enterEconomyPhase('호황');
-      1
-    `);
-    check('경기 호황 이벤트 발생', g.run('state.news.some(n=>n.includes("경기 호황"))') === true, g.run('state.news[0]'));
-    check('호황에 성장률·물가 상승', g.run('state.economy.gdpGrowth') > 0.02 && g.run('state.economy.inflation') > 0.025, g.run('state.economy.gdpGrowth') + '/' + g.run('state.economy.inflation'));
+    const phases = g.run(`(()=>{ const out={}; const ds=Math.floor(dayStartMs(0)/SHARED_TICK_MS); for(let b=1;b<400 && Object.keys(out).length<3;b++){ const e=sharedEconomyAt(0,ds+b*SHARED_ECONOMY_SLOTS); if(!out[e.phase]) out[e.phase]=e; } return out; })()`);
+    check('공유 경제에 호황·중립·불황이 모두 존재', !!phases['호황'] && !!phases['중립'] && !!phases['불황'], Object.keys(phases).join(','));
+    check('불황은 호황보다 실업률이 높고 성장률이 낮음', phases['불황'].unemployment > phases['호황'].unemployment && phases['불황'].gdpGrowth < phases['호황'].gdpGrowth, `${phases['불황'].unemployment}/${phases['호황'].unemployment}`);
 
-    g.run(`
-      state.news=[];
-      state.economy=Object.assign({},ECON_DEFAULT,{cycleLeft:15,phase:'호황',gdpGrowth:.02,unemployment:.035,inflation:.025});
-      enterEconomyPhase('불황');
-      1
-    `);
-    check('금융 위기·경기 침체 이벤트 발생', g.run('state.news.some(n=>n.includes("금융 위기")&&n.includes("경기 침체"))') === true, g.run('state.news[0]'));
-    check('불황에 실업률 상승', g.run('state.economy.unemployment') > 0.035, g.run('state.economy.unemployment'));
-    check('경기 이벤트는 공유 가격을 직접 바꾸지 않음', g.run('stocks.every(s=>s.price>0)') === true);
+    const ecoNews = g.run(`(()=>{
+      let bucket=null;
+      const ds=Math.floor(dayStartMs(0)/SHARED_TICK_MS);
+      for(let b=1;b<400;b++){ if(sharedEconomyAt(0,ds+b*SHARED_ECONOMY_SLOTS).phase==='불황'){ bucket=b; break; } }
+      if(bucket==null) return {ok:false, text:''};
+      state.news=[]; _sharedEconomyCursor={day:0,bucket:bucket-1};
+      const dayStart=Math.floor(dayStartMs(0)/SHARED_TICK_MS);
+      publishSharedEconomyNews(0, dayStart+bucket*SHARED_ECONOMY_SLOTS);
+      return {ok:state.news.some(n=>n.includes('금융 위기')), text:state.news[0]||''};
+    })()`);
+    check('불황 뉴스가 공유 경제에서 발행됨', ecoNews.ok === true, ecoNews.text.slice(0, 40));
+    check('경제 뉴스는 공유 가격을 직접 바꾸지 않음', g.run('stocks.every(s=>s.price>0)') === true);
   } finally {
     Math.random = originalRandom;
   }

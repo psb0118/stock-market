@@ -249,7 +249,7 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
 // ── 공모주 알림은 설정과 무관하게 반드시 표시 ────────
 {
   const g = createGame();
-  g.run('setNotify("master",true); state.notify.toast=false; state.marketSeconds=0; state.ipo={offer:null,nextAt:0,history:[]}; 1');
+  g.run('setNotify("master",true); state.notify.toast=false; state.ipo={offer:null,nextAt:0,history:[]}; setDayClock(dayStartMs(marketDayIndex())+10*3600*1000); 1');
   g.run('tickIPO(); 1');
   const wrap = g.el('toastWrap');
   const offer = g.run('state.ipo.offer && state.ipo.offer.name');
@@ -260,7 +260,7 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   g.run('setNotifyNum("toastMax",1); showToast("일반 알림","테스트"); 1');
   check('공모주 알림은 일반 토스트에 밀리지 않음', wrap.children.some(c=>/공모주 청약 시작/.test(c.innerHTML)), wrap.children.map(c=>c.innerHTML).join(" / "));
 
-  g.run('state.marketSeconds=state.ipo.offer.closesAt-20; tickIPO(); 1');
+  g.run('setDayClock(state.ipo.offer.closeAtMs-20000); tickIPO(); 1');
   check('마감 30초 전 알림도 강제 표시', /마감 임박/.test(wrap.children[wrap.children.length - 1].innerHTML), wrap.children[wrap.children.length - 1].innerHTML);
 }
 
@@ -387,6 +387,24 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
 
   const macroDay = a.run(`(()=>{ for(let d=0;d<400;d++){ const ev=sharedEventPlan(d).list.find(e=>e.kind==='macro'); if(ev) return {d,slot:ev.slot,scope:ev.scope,pct:ev.pct}; } return null; })()`);
   check('대형 경제 기류가 공유 이벤트 테이프에 있음', !!macroDay && macroDay.scope === 'market' && Math.abs(macroDay.pct) >= .02, macroDay && `day ${macroDay.d} · ${(macroDay.pct * 100).toFixed(1)}%`);
+}
+
+// ── 공모주도 같은 날·같은 창이면 같은 종목·공모가 ──
+{
+  const a = createGame(31), b = createGame(32);
+  b.run('state.marketSeconds=5000; 1');
+  const step = g => g.run(`(()=>{
+    state.ipo={offer:null,nextAt:0,history:[]};
+    setDayClock(dayStartMs(0)+10*3600*1000); tickIPO();
+    const o=state.ipo.offer;
+    const snap=o&&{id:o.id,name:o.name,price:o.price,close:o.closeAtMs};
+    setDayClock(dayStartMs(0)+12*3600*1000+5000); tickIPO();
+    const s=o?stock(o.id):null;
+    return {snap, start:s&&s.start, open:s&&s.price};
+  })()`);
+  const oa = step(a), ob = step(b);
+  check('같은 시각이면 공모주 종목·공모가 동일', !!oa.snap && JSON.stringify(oa.snap) === JSON.stringify(ob.snap), JSON.stringify(oa.snap));
+  check('같은 시각이면 상장 시초가도 동일', oa.start === ob.start && oa.open === ob.open && oa.start > 0, `${oa.start} → ${oa.open}`);
 }
 
 console.log(`\n${pass}/${pass + fail} 통과`);

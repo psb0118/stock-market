@@ -1369,6 +1369,44 @@ function sharedEventShock(s, day, slot){
   }
   return Math.max(.7,Math.min(1.3,mult));
 }
+// ── 모두에게 같은 경기 국면 ─────────────────────────
+// 경기 국면·금리·물가도 벽시계 슬롯 버킷으로 고정해, 같은 시각이면 누구나 같은 경제를 봅니다.
+const SHARED_ECONOMY_SLOTS=1440; // 2시간
+function sharedEconomyAt(day, slot){
+  const d=Math.max(0,Math.floor(+day||0));
+  const dayStart=Math.floor(dayStartMs(d)/SHARED_TICK_MS);
+  const rel=Math.max(0,Math.floor(+slot||0)-dayStart);
+  const bucket=Math.floor(rel/SHARED_ECONOMY_SLOTS);
+  const wr=k=>worldRand("eco",d,bucket,k);
+  const roll=wr(1);
+  const phase=roll<.28?"호황":roll<.74?"중립":"불황";
+  const bias=phase==="호황"?1:phase==="불황"?-1:0;
+  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+  const baseRate=+clamp(.028+bias*.002+(wr(2)-.5)*.008,.01,.08).toFixed(4);
+  const inflation=+clamp(.022+bias*.003+(wr(3)-.5)*.006,.005,.08).toFixed(4);
+  const unemployment=+clamp(.040-bias*.004+(wr(4)-.5)*.006,.015,.15).toFixed(4);
+  const gdpGrowth=+clamp(.018+bias*.008+(wr(5)-.5)*.006,-.06,.08).toFixed(4);
+  const remain=SHARED_ECONOMY_SLOTS-(rel%SHARED_ECONOMY_SLOTS);
+  return {day:d,bucket,phase,baseRate,inflation,unemployment,gdpGrowth,
+    rateAdj:phase==="호황"?.004:phase==="불황"?-.004:0,
+    cycleLeft:Math.max(0,Math.round(remain*SHARED_TICK_MS/1000))};
+}
+// 저장된 state.economy가 아니라 공유 값을 매 틱 다시 채워 넣습니다(기존 UI·금리 계산은 그대로).
+function syncSharedEconomy(day, slot){
+  const eco=sharedEconomyAt(day,slot);
+  const cur=state.economy||(state.economy=Object.assign({},ECON_DEFAULT));
+  cur.phase=eco.phase; cur.baseRate=eco.baseRate; cur.inflation=eco.inflation;
+  cur.unemployment=eco.unemployment; cur.gdpGrowth=eco.gdpGrowth;
+  cur.rateAdj=eco.rateAdj; cur.cycleLeft=eco.cycleLeft;
+  cur.sharedDay=eco.day; cur.sharedBucket=eco.bucket;
+  return cur;
+}
+function sharedIpoDayDef(day, win=0){
+  const d=Math.max(0,Math.floor(+day||0));
+  const w=Math.max(0,Math.floor(+win||0));
+  const def=IPO_POOL[((d*5+w)%IPO_POOL.length+IPO_POOL.length)%IPO_POOL.length];
+  return {day:d,win:w,def,price:Math.max(100,Math.round(def.price*(0.9+worldRand("ipo",d,w,7)*0.2)/100)*100)};
+}
 function applySharedMarketDay(s, day, resetHist){
   const d=Math.max(0,Math.floor(+day||0));
   const prev=d>0?sharedDayClose(s,d-1):Math.max(1,+s.start||1);
@@ -3581,32 +3619,50 @@ function ensureListedStock(def,price){
   return s;
 }
 function resetListedStocks(){ stocks=stocks.filter(s=>!s.ipo); state.listedIds=[]; }
+// 공모주는 매시 00분~20분(KST) 벽시계 슬롯에 열립니다. 같은 시각이면
+// 누구나 같은 종목·공모가·마감 시각을 봅니다. (오프라인이면 그 시간대는 참여하지 못합니다.)
+const SHARED_IPO_CYCLE_SLOT=Math.round(3600*1000/SHARED_TICK_MS); // 1시간
+const SHARED_IPO_WINDOW_SLOT=Math.round(20*60*1000/SHARED_TICK_MS); // 20분 접수
+function ipoRemainingSeconds(o){
+  if(!o) return 0;
+  if(Number.isFinite(+o.closeAtMs)) return Math.max(0,Math.round((+o.closeAtMs-dayClockMs())/1000));
+  if(Number.isFinite(+o.closesAt)) return Math.max(0,+o.closesAt-(+state.marketSeconds||0));
+  return 0;
+}
 function announceIPO(o, urgent){
-  const left=clockText(realSeconds(Math.max(0,o.closesAt-state.marketSeconds)));
+  const left=clockText(realSeconds(ipoRemainingSeconds(o)));
   const title=urgent?"⏰ 공모주 청약 마감 임박":"📢 공모주 청약 시작";
   // 알림 설정을 꺼 두었어도 반드시 표시합니다. 토스트를 누르면 바로 청약 화면으로 이동합니다.
   notifyAlways(title,`${o.name}(${o.ticker}) · 공모가 ${won(o.price)} · ${left} 남음 · 눌러서 청약하기`,{
-    durationMs:urgent?10000:Math.min(20000,Math.max(8000,realSeconds(Math.max(0,o.closesAt-state.marketSeconds))*1000)),
+    durationMs:urgent?10000:Math.min(20000,Math.max(8000,realSeconds(ipoRemainingSeconds(o))*1000)),
     onClick:()=>show("ipo")
   });
 }
 function tickIPO(){
   const ipo=ensureIPO();
+  const day=marketDayIndex(), slot=sharedIntradaySlot();
+  const rel=slot-Math.floor(dayStartMs(day)/SHARED_TICK_MS);
+  const win=Math.floor(rel/SHARED_IPO_CYCLE_SLOT);
+  const inWindow=rel>=0 && (rel%SHARED_IPO_CYCLE_SLOT)<SHARED_IPO_WINDOW_SLOT;
   if(ipo.offer){
-    if(state.marketSeconds>=ipo.offer.closesAt) closeIPO();
-    else if(!ipo.offer.reminded && ipo.offer.closesAt-state.marketSeconds<=30){
-      ipo.offer.reminded=true;
-      announceIPO(ipo.offer,true);
+    const expired=!inWindow || ipo.offer.day!==day || ipo.offer.win!==win || ipoRemainingSeconds(ipo.offer)<=0;
+    if(expired) closeIPO();
+    else {
+      if(!ipo.offer.reminded && ipoRemainingSeconds(ipo.offer)<=30){ ipo.offer.reminded=true; announceIPO(ipo.offer,true); }
+      return;
     }
-    return;
   }
-  if(state.marketSeconds<ipo.nextAt) return;
-  const pool=IPO_POOL.filter(d=>!stocks.some(s=>s.id===d.id));
-  if(!pool.length){ ipo.nextAt=state.marketSeconds+300; return; }
-  const d=pool[Math.floor(worldTickRand("ipo",1)*pool.length)];
-  const price=Math.max(100,Math.round(d.price*(0.9+worldTickRand("ipo",2)*0.2)/100)*100);
-  ipo.offer={id:d.id,name:d.name,ticker:d.ticker,group:"domestic",theme:d.theme,vol:d.vol,price,qty:60000,closesAt:state.marketSeconds+120,subscribed:0,mine:0,reminded:false};
-  publishBreakingNews("📢 공모주 청약", `${d.name}(${d.ticker}) 공모가 ${won(price)} · 120초간 청약 접수 중`);
+  if(!inWindow) return;
+  const key=`${day}:${win}`;
+  if(ipo.lastOfferKey===key) return;
+  ipo.lastOfferKey=key;
+  const plan=sharedIpoDayDef(day,win);
+  if(stocks.some(s=>s.id===plan.def.id)) return;
+  const d=plan.def;
+  ipo.offer={id:d.id,name:d.name,ticker:d.ticker,group:"domestic",theme:d.theme,vol:d.vol,price:plan.price,qty:60000,
+    day, win, closeAtMs:dayStartMs(day)+(win*SHARED_IPO_CYCLE_SLOT+SHARED_IPO_WINDOW_SLOT)*SHARED_TICK_MS,
+    subscribed:0,mine:0,reminded:false};
+  publishBreakingNews("📢 공모주 청약", `${d.name}(${d.ticker}) 공모가 ${won(plan.price)} · ${clockText(realSeconds(ipoRemainingSeconds(ipo.offer)))}간 접수 중`);
   announceIPO(ipo.offer,false);
 }
 function setIPOAmount(mode){
@@ -3666,7 +3722,7 @@ function closeIPO(){
   if(mine>0) state.cash+=mine-alloc*o.price;
   if(reserved>0) releaseTaxContribution(acct,Math.max(0,reserved-alloc*o.price));
   o.reserved=0;
-  const open=Math.max(100,Math.round(o.price*(0.9+worldRand("ipo",o.id,2)*0.35)/100)*100);
+  const open=Math.max(100,Math.round(o.price*(0.9+worldRand("ipoopen",o.day||marketDayIndex(),o.id,1)*0.35)/100)*100);
   const s=ensureListedStock(o,o.price);
   s.start=o.price; s.price=open; s.lastMove=(open-o.price)/o.price; s.hist=[o.price,open];
   if(alloc>0){ s.own=alloc; s.avgBuy=o.price; addTaxLot(s,alloc,o.price,acct); recordTrade(s,"buy",alloc,o.price,0); }
@@ -3675,7 +3731,7 @@ function closeIPO(){
   ipo.history=ipo.history.slice(0,8);
   ipo.offer=null;
   ipo.lastResult={name:o.name,price:o.price,open,alloc,mine,refund:Math.max(0,mine-alloc*o.price),at:state.marketSeconds};
-  ipo.nextAt=state.marketSeconds+300+Math.floor(worldTickRand("ipoNext",1)*300);
+  ipo.nextAt=0;
   addLog(`📈 신규 상장: ${o.name} 공모가 ${won(o.price)} → 시초가 ${won(open)}${alloc?` · ${alloc}주 배정`:""}${mine&&!alloc?" · 전액 환불":""}`);
   publishBreakingNews("📈 신규 상장", `${o.name}(${o.ticker}) 상장 · 공모가 ${won(o.price)} · 시초가 ${won(open)}`);
   if(mine>0 && OFFLINE_REPLAY){
@@ -3739,32 +3795,6 @@ function autoRebalance(){
   }
   return moved;
 }
-// 경기 국면 전환: 같은 게임 시각이면 모든 플레이어가 같은 국면·지표·뉴스를 봅니다.
-function enterEconomyPhase(phase){
-  const eco=state.economy||(state.economy=Object.assign({},ECON_DEFAULT));
-  const wr=k=>worldTickRand("eco",k);
-  eco.phase=phase||["호황","중립","불황"][Math.floor(wr(1)*3)];
-  eco.cycleLeft=60+Math.floor(wr(2)*60);
-  eco.rateAdj=eco.phase==="호황"?.004:eco.phase==="불황"?-.004:0;
-  const dir=wr(3)<.5?-1:1;
-  eco.baseRate=Math.max(.01,Math.min(.08,(eco.baseRate||.03)+dir*.0025));
-  // 경기 국면에 따라 물가·실업률·성장률이 움직이고, 이는 시장 방향에도 반영됩니다.
-  const phaseBias=eco.phase==="호황"?1:eco.phase==="불황"?-1:0;
-  eco.inflation=Math.max(.005,Math.min(.08,(+eco.inflation||.025)+phaseBias*.003+(wr(4)-.5)*.002));
-  eco.unemployment=Math.max(.015,Math.min(.15,(+eco.unemployment||.035)-phaseBias*.004+(wr(5)-.5)*.0015));
-  eco.gdpGrowth=Math.max(-.06,Math.min(.08,(+eco.gdpGrowth||.02)+phaseBias*.007+(wr(6)-.5)*.003));
-  if(eco.phase==="불황"){
-    publishBreakingNews("📉 금융 위기 · 경기 침체", `경기 침체가 시작되었습니다. 물가 ${(eco.inflation*100).toFixed(1)}% · 실업률 ${(eco.unemployment*100).toFixed(1)}% · 기준금리 ${(eco.baseRate*100).toFixed(2)}%`);
-    notify("economy","경제 위기",`금융 위기 · 실업률 ${(eco.unemployment*100).toFixed(1)}%`);
-  } else if(eco.phase==="호황"){
-    publishBreakingNews("🚀 경기 호황", `소비와 투자가 살아납니다. 물가 ${(eco.inflation*100).toFixed(1)}% · 실업률 ${(eco.unemployment*100).toFixed(1)}% · 성장률 ${(eco.gdpGrowth*100).toFixed(1)}%`);
-    notify("economy","경기 호황",`성장률 ${(eco.gdpGrowth*100).toFixed(1)}% · 기준금리 ${(eco.baseRate*100).toFixed(2)}%`);
-  } else {
-    publishBreakingNews("🏦 기준금리", `기준금리 ${(eco.baseRate*100).toFixed(2)}% · 경기 ${eco.phase} 국면이 시작되었습니다.`);
-    notify("economy","경제 지표",`경기 ${eco.phase} · 기준금리 ${(eco.baseRate*100).toFixed(2)}%`);
-  }
-  return eco;
-}
 function tickAlt(){
   if(!state.altPrices||typeof state.altPrices!=="object") state.altPrices={};
   // 부동산·금·은 가격도 같은 게임 시각이면 모두 같은 값이 되도록 공용 난수를 씁니다.
@@ -3825,11 +3855,7 @@ function tickAlt(){
       }
     }
   }
-  const eco=state.economy||(state.economy=Object.assign({},ECON_DEFAULT));
-  // tickAlt는 15게임초마다 실행되므로 남은 시간도 15초씩 줄여야 합니다.
-  // (기존에는 1씩 줄어 90초 표시가 실제로는 1,350초가 되는 버그가 있었습니다.)
-  eco.cycleLeft=(eco.cycleLeft||0)-15;
-  if(eco.cycleLeft<=0) enterEconomyPhase();
+  // 경기 국면은 tickMarket이 공유 슬롯에서 동기화합니다(플레이 시간과 무관).
   const gi=gradeIndex(currentGrade());
   if(gi>(state.rewardedGrade||0)){
     // 승급 현금 보상은 레전드(8번째)까지입니다. 타이쿤·재벌은 금리·한도·수수료 혜택만 줍니다.
@@ -9645,11 +9671,11 @@ function shortPage(){
 function updateIPOUI(){
   const o=ensureIPO().offer; if(!o) return;
   const el=$("ipoRemain"); if(!el) return;
-  el.textContent=clockText(realSeconds(Math.max(0,o.closesAt-state.marketSeconds)));
+  el.textContent=clockText(realSeconds(ipoRemainingSeconds(o)));
 }
 function ipoPage(){
   const ipo=ensureIPO(), o=ipo.offer;
-  const remain=o?Math.max(0,o.closesAt-state.marketSeconds):0;
+  const remain=ipoRemainingSeconds(o);
   const demandShares=o&&o.price>0?(o.subscribed||0)/o.price:0;
   const ratio=o&&o.qty>0?demandShares/o.qty:0;
   const action=o&&o.lastAction;
@@ -9665,7 +9691,7 @@ function ipoPage(){
         ${(o.mine||0)>0?'<label>&nbsp;<button class="ghost" onclick="cancelIPO()">청약 취소</button></label>':""}
       </div>
       <p class="muted-sm">청약이 몰리면 공모 수량만큼만 배정되고 나머지 금액은 자동 환불됩니다. 상장 첫날 가격은 공모가 대비 -10% ~ +25% 사이에서 결정됩니다.</p>
-    </div>`:`<div class="panel"><div class="empty-state small"><b>진행 중인 공모주가 없습니다</b><p>시장이 열려 있으면 5~10분 간격으로 새 공모주가 등장합니다.</p></div></div>`;
+    </div>`:`<div class="panel"><div class="empty-state small"><b>진행 중인 공모주가 없습니다</b><p>공모주 청약은 매시 00분~20분에 열립니다. 모두 같은 시간·같은 종목으로 진행됩니다.</p></div></div>`;
   const hist=ipo.history.length?ipo.history.map(h=>`<div class="holding-row compact"><b>${escHtml(h.name)}</b><span>공모가 ${won(h.price)}</span><span>시초가 ${won(h.open)}</span><span class="${h.open>=h.price?"up":"down"}">${pct((h.open-h.price)/h.price)}</span><span>${h.alloc?`${h.alloc.toLocaleString("ko-KR")}주 배정`:"미참여"}</span></div>`).join(""):`<div class="muted-sm">아직 신규 상장 기록이 없습니다.</div>`;
   const last=ipo.lastResult?`<div class="notice" style="margin-bottom:10px">최근 청약 결과 · <b>${escHtml(ipo.lastResult.name)}</b> · ${ipo.lastResult.alloc?`${ipo.lastResult.alloc.toLocaleString("ko-KR")}주 배정`:"배정 0주"} · 환불 ${won(ipo.lastResult.refund||0)} · 시초가 ${won(ipo.lastResult.open)}</div>`:"";
   $("ipo").innerHTML=`${marketDayBarHTML()}
@@ -10441,8 +10467,10 @@ function tickMarket(){
   // 오늘의 공유 뉴스·공시 이벤트를 같은 시각에 같은 문구로 내보냅니다.
   // 시황 속보·산업 뉴스도 게임 시각이 아니라 같은 벽시계 슬롯 버킷으로 발행합니다.
   // (오프라인 재생 중에는 지난 뉴스가 몰려 나오지 않도록 건너뜁니다.)
+  syncSharedEconomy(dayIndex, slot);
   if(!OFFLINE_REPLAY){
     publishSharedMarketNews(dayIndex, slot);
+    publishSharedEconomyNews(dayIndex, slot);
     publishSharedMarketPulse(dayIndex, slot);
     publishSharedSectorNews(dayIndex, slot);
   }
@@ -10485,6 +10513,20 @@ function publishSharedMarketPulse(day, slot){
   if(bucket<1) return;
   const text=sharedMarketPulse(d,bucket);
   if(text) publishBreakingNews("시황 속보", text);
+}
+let _sharedEconomyCursor={day:-1,bucket:-1};
+function publishSharedEconomyNews(day, slot){
+  const eco=sharedEconomyAt(day,slot);
+  // 새 날(또는 새로 접속)에는 이미 지난 국면 뉴스를 몰아서 올리지 않습니다.
+  if(_sharedEconomyCursor.day!==eco.day || eco.bucket<_sharedEconomyCursor.bucket) _sharedEconomyCursor={day:eco.day,bucket:eco.bucket};
+  if(eco.bucket<=_sharedEconomyCursor.bucket) return;
+  _sharedEconomyCursor.bucket=eco.bucket;
+  if(eco.bucket<1) return;
+  const vals=`물가 ${(eco.inflation*100).toFixed(1)}% · 실업률 ${(eco.unemployment*100).toFixed(1)}% · 성장률 ${(eco.gdpGrowth*100).toFixed(1)}% · 기준금리 ${(eco.baseRate*100).toFixed(2)}%`;
+  if(eco.phase==="불황") publishBreakingNews("📉 금융 위기 · 경기 침체", `경기 침체가 시작되었습니다. ${vals}`);
+  else if(eco.phase==="호황") publishBreakingNews("🚀 경기 호황", `소비와 투자가 살아납니다. ${vals}`);
+  else publishBreakingNews("🏦 기준금리", `기준금리 ${(eco.baseRate*100).toFixed(2)}% · 경기 ${eco.phase} 국면이 시작되었습니다.`);
+  notify("economy", eco.phase==="불황"?"경제 위기":eco.phase==="호황"?"경기 호황":"경제 지표", `경기 ${eco.phase} · 기준금리 ${(eco.baseRate*100).toFixed(2)}%`);
 }
 function publishSharedSectorNews(day, slot){
   const d=Math.max(0,Math.floor(+day||0));

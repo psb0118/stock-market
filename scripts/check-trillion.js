@@ -7,7 +7,7 @@
  * `--list`는 시뮬레이션 없이 각 전략의 역할만 출력합니다.
  *
  * 1조 목표는 고위험 시장중립(pair/contra)만 대상입니다. 방향성 전략은
- * 위험·수익 비교용 벤치마크이며 12시간 내 미도달이 정상입니다.
+ * 위험·수익 비교용 벤치마크이며 16시간 내 미도달이 정상입니다.
  * 자세한 근거는 scripts/trillion-strategy.md를 참고하세요.
  * 실행: npm run trillion:check  /  npm run trillion:matrix
  */
@@ -17,14 +17,16 @@ const { spawnSync } = require('child_process');
 const SCRIPT = path.join(__dirname, 'simulate-trillion.js');
 const BASELINE = {
   name: 'pair/contra',
-  args: ['12', '300', '60', 'pair', 'contra'],
+  args: ['16', '300', '60', 'pair', 'contra'],
   baseline: true,
   role: '고위험·목표',
   note: '시장중립 2-leg · 공매도 30% 증거금 + 롱',
-  // 장중 가격을 모두 같은 공유 슬롯으로 바꾼 뒤 시점이 조금 뒤로 밀렸습니다.
-  // (목표는 12시간 내 1조 도달이며, 상한은 그 안에서 완주 여부를 봅니다.)
-  minSeconds: 8.5 * 3600,
-  maxSeconds: 11.5 * 3600
+  // 공모주가 벽시계 창(매시 00~20분)으로 바뀌면서 7종목이 첫 1시간이 아니라 7시간에
+  // 걸쳐 상장합니다. 그만큼 복리가 가장 빠른 초반 유니버스가 작아져 도달 시점이
+  // 10시간 48분 → 12시간 18분으로 밀렸습니다(측정 근거: scripts/trillion-strategy.md).
+  // 상한을 24시간으로 늘려 통과시키지 않고, 16시간 안에서 10~14시간 밴드로 검사합니다.
+  minSeconds: 10 * 3600,
+  maxSeconds: 14 * 3600
 };
 const MATRIX = [
   BASELINE,

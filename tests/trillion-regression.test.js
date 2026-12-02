@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 1조 도달 회귀: 고정 시나리오(pair/contra, 12시간 상한)가 1조원에 도달하는지
+ * 1조 도달 회귀: 고정 시나리오(pair/contra, 16시간 상한 · 10~14시간 밴드)가 1조원에 도달하는지
  * 매 테스트 실행마다 검사합니다. 전략별 전체 표는 `npm run trillion:matrix`로 따로 봅니다.
  * 실행: node tests/trillion-regression.test.js
  */
@@ -17,7 +17,7 @@ function check(name, ok, detail) {
 const res = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'check-trillion.js')], {
   cwd: path.join(__dirname, '..'),
   encoding: 'utf8',
-  timeout: 180000,
+  timeout: 300000,
   maxBuffer: 10 * 1024 * 1024
 });
 const out = `${res.stdout || ''}${res.stderr || ''}`;
