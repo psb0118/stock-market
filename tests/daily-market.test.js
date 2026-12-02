@@ -485,6 +485,9 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   const overlap = g.run(`(()=>{ const bad=[]; Object.keys(IPO_SERIES_HEADS).forEach(id=>{ const base=IPO_POOL.find(b=>b.id===id); if(!base) { bad.push(id+':풀 없음'); return; } IPO_SERIES_HEADS[id].concat(IPO_SERIES_MODS).forEach(w=>{ if(base.name.includes(w)) bad.push(base.name+':'+w); }); }); return bad; })()`);
   check('종목 이름과 겹치는 테마 단어가 없음', overlap.length === 0, overlap.join(' / ') || '겹침 없음');
 
+  const awkward = g.run(`(()=>{ const banned=['레드','블루','골든','실버','화이트','블랙','브라운','인디고','바이올렛','오렌지','민트','코랄','크림','탑','베스트','슈퍼','울트라','메가','프리미엄','로열','이노','에이스','마스터','챔프','스타','위너','파이오니어','리딩','유니크','스페셜','에센셜','어드밴스','시니어']; return banned.filter(w=>IPO_SERIES_MODS.includes(w)); })()`);
+  check('색채·상표형 수식어를 쓰지 않음', awkward.length === 0, awkward.join(',') || '없음');
+
   const left = g.run(`(()=>{ const d=0; const at=(h,m)=>{ setDayClock(dayStartMs(d)+h*3600*1000+m*60*1000); return ipoWindowSecondsLeft(); }; return {a:at(10,5), b:at(10,25), c:at(10,59)}; })()`);
   check('다음 공모주까지 남은 시간 계산', left.a === 55 * 60 && left.b === 35 * 60 && left.c === 60, `${left.a}/${left.b}/${left.c}`);
 
