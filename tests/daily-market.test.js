@@ -474,6 +474,10 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   check('높은 세대에서도 이름에 번호가 붙지 않음', many.numbered === 0, `번호 붙은 이름 ${many.numbered}건`);
   check('이름은 종목명 포함 세 단어 이하', many.maxWords <= 3, `최대 ${many.maxWords}단어 · 오늘 예시 ${many.today}`);
 
+  const high = g.run(`(()=>{ const space=IPO_SERIES_HEADS[IPO_POOL[0].id].length*(1+IPO_SERIES_MODS.length); const base=IPO_POOL[0]; let worst=0; for(let k=0;k<space+50;k++){ worst=Math.max(worst, ipoSeriesLabel(base,k).split(' ').length); } return {worst, space, last:ipoSeriesLabel(base,space-1), wrapped:ipoSeriesLabel(base,space), first:ipoSeriesLabel(base,0)}; })()`);
+  check('이름 공간을 다 써도 이름이 두 단어를 넘지 않음', high.worst <= 2, `최대 ${high.worst}단어 · 마지막 ${high.last}`);
+  check('이름 공간을 다 쓰면 처음부터 다시 시작', high.wrapped === high.first, `${high.wrapped} == ${high.first} (공간 ${high.space})`);
+
   const pools = g.run(`(()=>{ const bad=[]; if(new Set(IPO_SERIES_MODS).size!==IPO_SERIES_MODS.length) bad.push('수식어 중복'); if(IPO_SERIES_MODS.length<80) bad.push('수식어 '+IPO_SERIES_MODS.length+'개'); const modSet=new Set(IPO_SERIES_MODS); Object.keys(IPO_SERIES_HEADS).forEach(id=>{ const w=IPO_SERIES_HEADS[id]; if(w.length<20) bad.push(id+':'+w.length+'개'); if(new Set(w).size!==w.length) bad.push(id+':중복'); if(w.some(x=>modSet.has(x))) bad.push(id+':수식어와 겹침'); }); return bad; })()`);
   check('수식어 80·테마 명사 20개 풀이 중복 없이 준비됨', pools.length === 0, pools.join(' / ') || '7종목 × 20명사 + 수식어 80');
 
