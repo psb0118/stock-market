@@ -278,6 +278,19 @@ function check(name, ok, detail) {
     return { removed, back:stocks.some(s=>s.ipo), ids:state.listedIds.length };
   })()`);
   check('저장/복원 후 상장 종목 유지', restored.removed === true && restored.back === true, restored.ids);
+
+  const restoredGen = g.run(`(()=>{
+    setDayClock(dayStartMs(marketDayIndex()+1)+10*3600*1000);
+    state.ipo.offer=null; tickIPO();
+    const o=ensureIPO().offer; closeIPO();
+    const id=o&&o.id;
+    const data=JSON.parse(JSON.stringify(buildSaveData()));
+    resetListedStocks();
+    const removed=!stocks.some(s=>s.id===id);
+    applySaveData(data);
+    return { id, name:o&&o.name, removed, back:stocks.some(s=>s.id===id) };
+  })()`);
+  check('세대가 붙은 공모주도 저장/복원 후 유지', !!restoredGen.id && restoredGen.removed === true && restoredGen.back === true, `${restoredGen.name} (${restoredGen.id})`);
 }
 
 // ── 예약 주문 4종 ───────────────────────────────

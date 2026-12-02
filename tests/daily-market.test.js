@@ -407,5 +407,52 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   check('같은 시각이면 상장 시초가도 동일', oa.start === ob.start && oa.open === ob.open && oa.start > 0, `${oa.start} → ${oa.open}`);
 }
 
+// ── 7종목이 모두 상장된 뒤에도 공모주가 계속 열리는지 ──
+{
+  const g = createGame(41);
+  const r = g.run(`(()=>{
+    const listWin = (d, win) => { setDayClock(dayStartMs(d)+win*3600*1000+10*60*1000); state.ipo.offer=null; tickIPO(); const o=state.ipo.offer; setDayClock(dayStartMs(d)+win*3600*1000+21*60*1000); tickIPO(); return o; };
+    for(let win=0; win<7; win++) listWin(0, win);
+    const afterPool = stocks.filter(s=>s.ipo).length;
+    const probes = [];
+    for(const [d,w] of [[0,8],[0,12],[1,0],[1,7],[2,3]]){
+      const o = listWin(d, w);
+      probes.push({d, w, id:o&&o.id, name:o&&o.name, price:o&&o.price});
+    }
+    const ids = [];
+    for(let i=0;i<24;i++) ids.push(sharedIpoDayDef(1,i).def.id);
+    return { afterPool, probes, listed: stocks.filter(s=>s.ipo).length, unique: new Set(ids).size, ids };
+  })()`);
+  check('7종목 상장 뒤에도 다음 창에 공모주가 열림', r.afterPool === 7 && r.probes.every(p => !!p.id), r.probes.map(p => `${p.d}일${p.w}시:${p.name || '없음'}`).join(' / '));
+  check('새 공모주는 이미 상장된 id와 겹치지 않음', r.probes.every(p => !['ipo_med','ipo_game','ipo_food','ipo_robot','ipo_energy','ipo_fin','ipo_cloud'].includes(p.id)), r.probes.map(p=>p.id).join(','));
+  check('하루 24개 창이 서로 다른 공모주를 가짐', r.unique === 24, `${r.unique}/24`);
+
+  const a = createGame(42), b = createGame(43);
+  b.run('state.marketSeconds=9000; 1');
+  check('같은 창이면 두 플레이어가 같은 공모주', a.run('JSON.stringify(sharedIpoDayDef(3,4))') === b.run('JSON.stringify(sharedIpoDayDef(3,4))'));
+}
+
+// ── 상장 종목 상한 유지 ──
+{
+  const g = createGame(44);
+  const r = g.run(`(()=>{
+    const listWin = (d, win) => { setDayClock(dayStartMs(d)+win*3600*1000+10*60*1000); state.ipo.offer=null; tickIPO(); if(!state.ipo.offer) return null; setDayClock(dayStartMs(d)+win*3600*1000+21*60*1000); tickIPO(); return true; };
+    let listed = 0;
+    for(let win=0; win<22; win++) if(listWin(0, win)) listed++;
+    return { listed, ipoStocks: stocks.filter(s=>s.ipo).length, max: IPO_MAX_LISTED, idsTracked: state.listedIds.length };
+  })()`);
+  check('상장 종목 수가 상한 이하로 유지', r.listed > r.max && r.ipoStocks === r.max && r.idsTracked === r.max, `${r.listed}회 상장 → ${r.ipoStocks}종목`);
+
+  const owned = createGame(45);
+  const keep = owned.run(`(()=>{
+    const listWin = (d, win) => { setDayClock(dayStartMs(d)+win*3600*1000+10*60*1000); state.ipo.offer=null; tickIPO(); const o=state.ipo.offer; setDayClock(dayStartMs(d)+win*3600*1000+21*60*1000); tickIPO(); return o; };
+    const first = listWin(0, 0);
+    const held = stock(first.id); held.own = 1;
+    for(let win=1; win<22; win++) listWin(0, win);
+    return { heldStill: !!stock(first.id), ipoStocks: stocks.filter(s=>s.ipo).length, max: IPO_MAX_LISTED };
+  })()`);
+  check('보유 중인 상장 종목은 정리되지 않음', keep.heldStill === true, `${keep.ipoStocks}종목 (상한 ${keep.max})`);
+}
+
 console.log(`\n${pass}/${pass + fail} 통과`);
 process.exit(fail ? 1 : 0);
