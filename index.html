@@ -1418,13 +1418,22 @@ function syncSharedEconomy(day, slot){
 // 24시간제의 절대 창 번호. 같은 (날짜, 창)이면 누구나 같은 공모주를 봅니다.
 function ipoCycleIndex(day, win){ return Math.max(0,Math.floor(+day||0))*24+Math.max(0,Math.floor(+win||0)); }
 // 7종목 풀을 세대별로 다시 내보내 공모주 상장이 끊기지 않게 합니다.
-// 1세대는 원래 종목·id를 그대로 쓰고, 그 뒤에는 '로봇테크 2호'처럼 세대를 붙인 새 id를 씁니다.
+// 1세대는 원래 종목·id를 그대로 쓰고, 그 뒤에는 세대별 시리즈명('로봇테크 리츠')과 새 id를 씁니다.
+// 세대가 올라가도 화면에 보이는 이름은 짧게 유지합니다. 7종목 풀을 세대별로 돌려 쓰므로
+// 같은 시점에 동시 상장된 이름이 겹치지 않도록 세대마다 다른 시리즈명을 붙입니다
+// (상장 상한 16종목 안에서는 한 종목이 최대 3세대까지만 동시에 남습니다).
+const IPO_SERIES=[
+  {name:"리츠",code:"R"},{name:"파트너스",code:"P"},{name:"홀딩스",code:"H"},
+  {name:"벤처스",code:"V"},{name:"테크",code:"T"},{name:"글로벌",code:"G"},
+  {name:"인베스트",code:"I"},{name:"네트웍스",code:"N"},{name:"그룹",code:"U"},{name:"유니온",code:"O"}
+];
 function ipoDefForCycle(cycle){
   const c=Math.max(0,Math.floor(+cycle||0));
   const base=IPO_POOL[((c%IPO_POOL.length)+IPO_POOL.length)%IPO_POOL.length];
   const gen=Math.floor(c/IPO_POOL.length);
   if(gen<=0) return base;
-  return Object.assign({},base,{id:`${base.id}_g${gen}`,name:`${base.name} ${gen+1}호`,ticker:`${base.ticker}${gen+1}`});
+  const series=IPO_SERIES[(gen-1)%IPO_SERIES.length];
+  return Object.assign({},base,{id:`${base.id}_g${gen}`,name:`${base.name} ${series.name}`,ticker:`${base.ticker}${series.code}`});
 }
 // 저장된 상장 id(예: ipo_robot_g2)에서 정의를 되살립니다.
 function ipoDefById(id){
@@ -3660,6 +3669,13 @@ const SHARED_IPO_WINDOW_SLOT=Math.round(20*60*1000/SHARED_TICK_MS); // 20분 접
 // 상장 종목이 무한히 늘지 않도록 유지하는 상한. 넘으면 보유·공매도·예약 주문이 없는
 // 오래된 상장 종목부터 정리합니다(플레이어의 자산·포지션은 건드리지 않습니다).
 const IPO_MAX_LISTED=16;
+// 공모주 창은 매시 00분에 열리므로, 비어 있는 시간에는 다음 정시까지 남은 시간을 보여 줍니다.
+function nextIpoWindowAtMs(nowMs){
+  const t=Number.isFinite(+nowMs)?+nowMs:dayClockMs();
+  const dayStart=dayStartMs(marketDayIndex(t));
+  return dayStart+Math.ceil(Math.max(0,t-dayStart)/3600000)*3600000;
+}
+function ipoWindowSecondsLeft(nowMs){ return Math.max(0,Math.round((nextIpoWindowAtMs(nowMs)-dayClockMs())/1000)); }
 function retireOldIpoStocks(keepId){
   while(stocks.filter(s=>s.ipo).length>IPO_MAX_LISTED){
     let shortIds=[];
@@ -3677,15 +3693,15 @@ function retireOldIpoStocks(keepId){
 function ipoRemainingSeconds(o){
   if(!o) return 0;
   if(Number.isFinite(+o.closeAtMs)) return Math.max(0,Math.round((+o.closeAtMs-dayClockMs())/1000));
-  if(Number.isFinite(+o.closesAt)) return Math.max(0,+o.closesAt-(+state.marketSeconds||0));
+  if(Number.isFinite(+o.closesAt)) return Math.max(0,realSeconds(+o.closesAt-(+state.marketSeconds||0)));
   return 0;
 }
 function announceIPO(o, urgent){
-  const left=clockText(realSeconds(ipoRemainingSeconds(o)));
+  const left=clockText(ipoRemainingSeconds(o));
   const title=urgent?"⏰ 공모주 청약 마감 임박":"📢 공모주 청약 시작";
   // 알림 설정을 꺼 두었어도 반드시 표시합니다. 토스트를 누르면 바로 청약 화면으로 이동합니다.
   notifyAlways(title,`${o.name}(${o.ticker}) · 공모가 ${won(o.price)} · ${left} 남음 · 눌러서 청약하기`,{
-    durationMs:urgent?10000:Math.min(20000,Math.max(8000,realSeconds(ipoRemainingSeconds(o))*1000)),
+    durationMs:urgent?10000:Math.min(20000,Math.max(8000,ipoRemainingSeconds(o)*1000)),
     onClick:()=>show("ipo")
   });
 }
@@ -3713,8 +3729,10 @@ function tickIPO(){
   ipo.offer={id:d.id,name:d.name,ticker:d.ticker,group:"domestic",theme:d.theme,vol:d.vol,price:plan.price,qty:60000,
     day, win, closeAtMs:dayStartMs(day)+(win*SHARED_IPO_CYCLE_SLOT+SHARED_IPO_WINDOW_SLOT)*SHARED_TICK_MS,
     subscribed:0,mine:0,reminded:false};
-  publishBreakingNews("📢 공모주 청약", `${d.name}(${d.ticker}) 공모가 ${won(plan.price)} · ${clockText(realSeconds(ipoRemainingSeconds(ipo.offer)))}간 접수 중`);
+  publishBreakingNews("📢 공모주 청약", `${d.name}(${d.ticker}) 공모가 ${won(plan.price)} · ${clockText(ipoRemainingSeconds(ipo.offer))}간 접수 중`);
   announceIPO(ipo.offer,false);
+  // 대기 화면을 보고 있던 플레이어는 새 공모주가 뜨는 순간 청약 화면으로 바뀝니다.
+  if(!OFFLINE_REPLAY && activePage()==="ipo") ipoPage();
 }
 function setIPOAmount(mode){
   const o=ensureIPO().offer, el=$("ipo-amount"); if(!o||!el) return;
@@ -9721,9 +9739,11 @@ function shortPage(){
 
 // ── 공모주 화면 ────────────────────────────────
 function updateIPOUI(){
-  const o=ensureIPO().offer; if(!o) return;
+  const o=ensureIPO().offer;
+  // 청약이 없는 시간에는 다음 공모주까지 남은 시간을 계속 갱신합니다.
+  if(!o){ const next=$("ipoNext"); if(next) next.textContent=clockTextLong(ipoWindowSecondsLeft()); return; }
   const el=$("ipoRemain"); if(!el) return;
-  el.textContent=clockText(realSeconds(ipoRemainingSeconds(o)));
+  el.textContent=clockText(ipoRemainingSeconds(o));
 }
 function ipoPage(){
   const ipo=ensureIPO(), o=ipo.offer;
@@ -9735,7 +9755,7 @@ function ipoPage(){
   const offerHtml=o?`<div class="panel">
       <div class="company-head"><div><span class="pill">청약 진행 중</span> <span class="pill">${escHtml(o.ticker)}</span><h2>${escHtml(o.name)}</h2><div class="muted-sm">${escHtml(o.theme)} · 공모 ${o.qty.toLocaleString("ko-KR")}주</div></div><div class="company-value"><small>공모가</small><b>${won(o.price)}</b></div></div>
       ${actionBanner}
-      <div class="kpis" style="margin-top:10px"><div class="kpi"><small>마감까지 (실제)</small><b id="ipoRemain">${clockText(realSeconds(remain))}</b></div><div class="kpi"><small>청약 경쟁률</small><b>${(ratio*100).toFixed(0)}%</b></div><div class="kpi"><small>내 청약</small><b>${won(o.mine||0)}</b></div><div class="kpi"><small>접수 상태</small><b>${o.mine?"✅ 접수 완료":"미청약"}</b></div><div class="kpi"><small>예상 배정</small><b>${Math.max(0,Math.floor(((o.mine||0)/o.price)*Math.min(1,o.qty/Math.max(1,demandShares*1.5)))).toLocaleString("ko-KR")}주</b></div></div>
+      <div class="kpis" style="margin-top:10px"><div class="kpi"><small>마감까지 (실제)</small><b id="ipoRemain">${clockText(remain)}</b></div><div class="kpi"><small>청약 경쟁률</small><b>${(ratio*100).toFixed(0)}%</b></div><div class="kpi"><small>내 청약</small><b>${won(o.mine||0)}</b></div><div class="kpi"><small>접수 상태</small><b>${o.mine?"✅ 접수 완료":"미청약"}</b></div><div class="kpi"><small>예상 배정</small><b>${Math.max(0,Math.floor(((o.mine||0)/o.price)*Math.min(1,o.qty/Math.max(1,demandShares*1.5)))).toLocaleString("ko-KR")}주</b></div></div>
       <div class="inline-form" style="margin-top:10px">
         <label>청약 금액 (원)<input id="ipo-amount" type="number" min="10000" step="10000" placeholder="예: 1000000"></label>
         <label>&nbsp;<button class="buy" onclick="subscribeIPO()">청약하기</button></label>
@@ -9743,7 +9763,7 @@ function ipoPage(){
         ${(o.mine||0)>0?'<label>&nbsp;<button class="ghost" onclick="cancelIPO()">청약 취소</button></label>':""}
       </div>
       <p class="muted-sm">청약이 몰리면 공모 수량만큼만 배정되고 나머지 금액은 자동 환불됩니다. 상장 첫날 가격은 공모가 대비 -10% ~ +25% 사이에서 결정됩니다.</p>
-    </div>`:`<div class="panel"><div class="empty-state small"><b>진행 중인 공모주가 없습니다</b><p>공모주 청약은 매시 00분~20분에 열립니다. 모두 같은 시간·같은 종목으로 진행됩니다.</p></div></div>`;
+    </div>`:`<div class="panel"><div class="empty-state small"><b>진행 중인 공모주가 없습니다</b><p>다음 공모주까지 <b id="ipoNext">${clockTextLong(ipoWindowSecondsLeft())}</b> 남았습니다 · 매시 00분~20분에 모두 같은 종목으로 열립니다.</p></div></div>`;
   const hist=ipo.history.length?ipo.history.map(h=>`<div class="holding-row compact"><b>${escHtml(h.name)}</b><span>공모가 ${won(h.price)}</span><span>시초가 ${won(h.open)}</span><span class="${h.open>=h.price?"up":"down"}">${pct((h.open-h.price)/h.price)}</span><span>${h.alloc?`${h.alloc.toLocaleString("ko-KR")}주 배정`:"미참여"}</span></div>`).join(""):`<div class="muted-sm">아직 신규 상장 기록이 없습니다.</div>`;
   const last=ipo.lastResult?`<div class="notice" style="margin-bottom:10px">최근 청약 결과 · <b>${escHtml(ipo.lastResult.name)}</b> · ${ipo.lastResult.alloc?`${ipo.lastResult.alloc.toLocaleString("ko-KR")}주 배정`:"배정 0주"} · 환불 ${won(ipo.lastResult.refund||0)} · 시초가 ${won(ipo.lastResult.open)}</div>`:"";
   $("ipo").innerHTML=`${marketDayBarHTML()}

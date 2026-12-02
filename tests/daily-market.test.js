@@ -454,5 +454,30 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   check('보유 중인 상장 종목은 정리되지 않음', keep.heldStill === true, `${keep.ipoStocks}종목 (상한 ${keep.max})`);
 }
 
+// ── 공모주 이름 규칙·다음 공모주 안내 ──
+{
+  const g = createGame(51);
+  const names = g.run(`(()=>{ const out=[]; for(let i=0;i<20;i++){ const p=sharedIpoDayDef(0,i); out.push({id:p.def.id,name:p.def.name,ticker:p.def.ticker}); } return out; })()`);
+  check('공모주 상장 id는 창마다 고유', new Set(names.map(n => n.id)).size === 20, `${new Set(names.map(n => n.id)).size}/20`);
+  check('세대 이름이 읽기 쉬운 시리즈명으로 표시', names.every(n => !n.name.includes('호') && !/\d/.test(n.name)), names.filter(n => n.id.includes('_g')).slice(0, 4).map(n => n.name).join(' / '));
+  const seriesNames = names.filter(n => n.id.startsWith('ipo_med')).map(n => n.name);
+  check('같은 종목의 세대별 이름이 서로 다름', seriesNames.length === 3 && new Set(seriesNames).size === 3, seriesNames.join(' / '));
+
+  const left = g.run(`(()=>{ const d=0; const at=(h,m)=>{ setDayClock(dayStartMs(d)+h*3600*1000+m*60*1000); return ipoWindowSecondsLeft(); }; return {a:at(10,5), b:at(10,25), c:at(10,59)}; })()`);
+  check('다음 공모주까지 남은 시간 계산', left.a === 55 * 60 && left.b === 35 * 60 && left.c === 60, `${left.a}/${left.b}/${left.c}`);
+
+  const ui = g.run(`(()=>{
+    setDayClock(dayStartMs(0)+10*3600*1000+25*60*1000);
+    state.ipo={offer:null,nextAt:0,history:[]};
+    ipoPage();
+    const empty=document.getElementById('ipo').innerHTML;
+    setDayClock(dayStartMs(0)+11*3600*1000+5*60*1000); tickIPO(); ipoPage();
+    const withOffer=document.getElementById('ipo').innerHTML;
+    return {emptyNext: empty.includes('다음 공모주까지') && empty.includes('id="ipoNext"'), emptyBody: (empty.match(/다음 공모주까지[\s\S]{0,90}/)||[''])[0], offer: withOffer.includes('청약하기')};
+  })()`);
+  check('공모주 없는 시간대에 다음 공모주까지 남은 시간 표시', ui.emptyNext === true, ui.emptyBody.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 48));
+  check('공모주가 열리면 청약 화면으로 표시', ui.offer === true);
+}
+
 console.log(`\n${pass}/${pass + fail} 통과`);
 process.exit(fail ? 1 : 0);
