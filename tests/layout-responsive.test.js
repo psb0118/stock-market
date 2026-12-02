@@ -271,6 +271,41 @@ async function inspect(page, width) {
     check(`${label} 하단 바가 마지막 내용을 가리지 않음`, !s.missing && s.lastBottom <= s.barTop + 1, `${Math.round(s.lastBottom || 0)} <= ${Math.round(s.barTop || 0)}`);
   };
 
+  // 공모주 화면: 실제로 나올 수 있는 가장 긴 이름이 좁은 화면에서 넘치지 않고 카드 안에서 줄바꿈되는지 봅니다.
+  const ipoLayout = await page.evaluate(`(() => {
+    const byLen = arr => arr.slice().sort((x, y) => y.length - x.length)[0];
+    const mod = byLen(IPO_SERIES_MODS);
+    const cand = IPO_POOL.map(b => ({ base: b, name: b.name + ' ' + mod + ' ' + byLen(IPO_SERIES_HEADS[b.id] || IPO_SERIES_HEADS_FALLBACK) }));
+    const pick = cand.sort((x, y) => y.name.length - x.name.length)[0];
+    state.ipo = { offer: { id: 'ipo_layout_probe', name: pick.name, ticker: 'LAYOUT', theme: pick.base.theme, qty: 100000, price: 25000, closeAtMs: dayClockMs() + 600000, subscribed: 0, mine: 0, lastAction: null }, nextAt: 0, history: [] };
+    show('ipo'); window.scrollTo(0, 0);
+    const root = document.getElementById('ipo');
+    const head = root.querySelector('.company-head');
+    const h2 = head ? head.querySelector('h2') : null;
+    if (!h2) return { missing: true };
+    const hr = head.getBoundingClientRect(), nr = h2.getBoundingClientRect();
+    const style = getComputedStyle(h2);
+    return {
+      missing: false,
+      name: pick.name,
+      docOverflow: document.documentElement.scrollWidth - innerWidth,
+      rootOverflow: root.scrollWidth - root.clientWidth,
+      h2Clipped: h2.scrollWidth - h2.clientWidth,
+      insideCard: nr.right <= hr.right + 1 && nr.left >= hr.left - 1,
+      lines: Math.round(nr.height / (parseFloat(style.lineHeight) || 22)),
+      headChildrenOverlap: (() => {
+        const kids = [...head.children].map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+        for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
+          const a = kids[i], b = kids[j];
+          if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) return true;
+        }
+        return false;
+      })()
+    };
+  })()`);
+  check(`[${width}] 가장 긴 공모주 이름이 화면을 넘치지 않음`, !ipoLayout.missing && ipoLayout.docOverflow <= 1 && ipoLayout.rootOverflow <= 1, JSON.stringify({ name: ipoLayout.name, doc: ipoLayout.docOverflow, root: ipoLayout.rootOverflow }));
+  check(`[${width}] 긴 공모주 이름이 카드 안에서 줄바꿈됨`, !ipoLayout.missing && ipoLayout.h2Clipped <= 1 && ipoLayout.insideCard && !ipoLayout.headChildrenOverlap, JSON.stringify({ clipped: ipoLayout.h2Clipped, inside: ipoLayout.insideCard, lines: ipoLayout.lines, overlap: ipoLayout.headChildrenOverlap }));
+
   await page.evaluate("show('dashboard'); window.scrollTo(0, 0);");
   await page.waitForTimeout(100);
   const dashboard = await snapshot('dashboard');
