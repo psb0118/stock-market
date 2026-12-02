@@ -1466,7 +1466,6 @@ function ipoSeriesPairs(base){
   let list=IPO_SERIES_PAIRS[base.id];
   if(list) return list;
   const heads=ipoSeriesHeadList(base);
-  const index=new Map(heads.map((h,i)=>[h,i]));
   list=[];
   IPO_SERIES_MODS.forEach((mod,mi)=>{
     if(ipoSeriesBaseClash(base.name,mod)) return;
