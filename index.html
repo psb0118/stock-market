@@ -3718,11 +3718,14 @@ function sellCompanyShares(pct){
 // 예전 버전이 저장한 '세움캐피탈 1151호' 같은 세대 번호 이름입니다.
 function ipoLegacyName(name){ return /\s\d+호\s*$/.test(String(name==null?"":name)); }
 // 저장된 상장 id만 있으면 같은 세대를 되살릴 수 있으므로, 다음 공모주를 기다리지 않고
-// 지금 규칙의 시리즈명으로 바로 바꿔 줍니다(되살릴 수 없을 때만 번호를 떼어 냅니다).
+// 지금 규칙의 시리즈명으로 바로 바꿔 줍니다. 이미 상장된 종목이 있으면 그 종목이 실제로 쓰는
+// 이름을 먼저 따르고(재계산 이름과 종목 목록이 어긋나지 않게), 둘 다 없으면 번호만 떼어 냅니다.
 function ipoRefreshLegacyName(entry, fallbackId){
   if(!entry||typeof entry!=="object"||!ipoLegacyName(entry.name)) return entry;
-  const def=ipoDefById(String(entry.id||fallbackId||""));
-  entry.name=(def&&def.name)?def.name:String(entry.name).replace(/\s*\d+호\s*$/,"").trim();
+  const id=String(entry.id||fallbackId||"");
+  const listed=(id&&Array.isArray(stocks))?stocks.find(s=>s&&s.id===id):null;
+  const def=id?ipoDefById(id):null;
+  entry.name=(listed&&listed.name)?listed.name:(def&&def.name)?def.name:String(entry.name).replace(/\s*\d+호\s*$/,"").trim();
   return entry;
 }
 function ensureIPO(){

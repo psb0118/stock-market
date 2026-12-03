@@ -519,6 +519,23 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   })()`);
   check('저장된 옛 번호 이름을 새 규칙 이름으로 정리', legacyLoad.renamed.offer === legacyLoad.fresh && legacyLoad.renamed.hist === legacyLoad.fresh && legacyLoad.renamed.last === legacyLoad.fresh && !legacyLoad.legacyLeft, `${legacyLoad.old} → ${legacyLoad.fresh}`);
   check('상장 id를 되살릴 수 없을 때는 번호만 뗌', legacyLoad.orphan === legacyLoad.baseName, `${legacyLoad.baseName} 777호 → ${legacyLoad.orphan}`);
+
+  const listedFirst = g.run(`(()=>{
+    const base=IPO_POOL.find(b=>b.id==="ipo_med");
+    const gen=4, id="ipo_med_g"+gen;
+    const recomputed=ipoDefForCycle(IPO_POOL.indexOf(base)+gen*IPO_POOL.length).name;
+    const listedName="노바헬스 상장 당시 이름";
+    const backup=stocks.slice();
+    stocks.push({id,name:listedName,ipo:true,price:1000});
+    state.ipo={offer:{id,name:base.name+" "+gen+"호",ticker:"X",price:1000,qty:1,mine:0},nextAt:0,history:[{id,name:base.name+" "+gen+"호",price:1,open:1,alloc:0,at:0}]};
+    state.ipo.lastResult={name:base.name+" "+gen+"호",price:1,open:1,alloc:0,mine:0,refund:0,at:0};
+    ensureIPO();
+    const out={recomputed, listedName, offer:state.ipo.offer.name, hist:state.ipo.history[0].name, last:state.ipo.lastResult.name};
+    state.ipo={offer:null,nextAt:0,history:[]};
+    stocks.splice(0,stocks.length); backup.forEach(s=>stocks.push(s));
+    return out;
+  })()`);
+  check('이미 상장된 종목이 있으면 재계산보다 종목 이름을 먼저 씀', listedFirst.hist === listedFirst.listedName && listedFirst.last === listedFirst.listedName && listedFirst.offer === listedFirst.listedName && listedFirst.listedName !== listedFirst.recomputed, `종목명 ${listedFirst.listedName} (재계산 ${listedFirst.recomputed})`);
   check('청약 화면에 옛 번호 이름 대신 새 이름이 보임', legacyLoad.shown, legacyLoad.shown ? `${legacyLoad.fresh} 표시` : '옛 이름이 남아 있음');
 
   const left = g.run(`(()=>{ const d=0; const at=(h,m)=>{ setDayClock(dayStartMs(d)+h*3600*1000+m*60*1000); return ipoWindowSecondsLeft(); }; return {a:at(10,5), b:at(10,25), c:at(10,59)}; })()`);
