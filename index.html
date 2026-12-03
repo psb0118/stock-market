@@ -798,7 +798,7 @@ const TAX_GAINS_FREE = 2500000; // 양도세 기본공제(연간 실현손익)
 const TAX_ACCOUNTS=["general","isa","pension"];
 const TAX_ACCOUNT_LIMITS={general:Infinity, isa:20000000, pension:18000000}; // 계좌별 연간 납입한도
 const TAX_YEAR_SECONDS=30*86400; // 실제 30일(30게임일) = 1세금연도
-const SAVE_VERSION=4;
+const SAVE_VERSION=5;
 // 하루(24시간) 배당 1.5%를 2분마다 나눠 지급합니다. 플레이 중에는 2분마다, 자리를 비운
 // 시간은 복귀할 때 경과 시간만큼 정산해 "하루 1.5%"가 실제로 지켜지게 했습니다.
 // (예전 120초당 0.1% = 하루 72%는 일일 시세(최대 ±50%)를 압도했고,
@@ -3729,80 +3729,90 @@ function ipoLegacyId(legacyName){
 }
 // 상장 id로 지금 이름을 찾습니다. 이미 상장된 종목이 있으면 그 종목이 실제로 쓰는 이름을 먼저
 // 따르고(재계산 이름과 종목 목록이 어긋나지 않게), 없으면 세대를 되살려 계산합니다.
-function ipoResolveIdName(id){
+function ipoResolveIdName(id, list){
   const key=String(id||"");
   if(!/^ipo_[a-z]+_g\d+$/.test(key)) return null;
-  const listed=Array.isArray(stocks)?stocks.find(s=>s&&s.id===key):null;
+  const pool=Array.isArray(list)?list:(Array.isArray(stocks)?stocks:[]);
+  const listed=pool.find(s=>s&&s.id===key);
   if(listed&&listed.name&&!ipoLegacyName(listed.name)) return listed.name;
   const def=ipoDefById(key);
   return (def&&def.name)||null;
 }
 // 옛 이름 문구에서 세대를 되살려 지금 규칙 이름을 얻습니다(되살릴 수 없으면 null).
-function ipoResolveLegacyName(legacyName){ return ipoResolveIdName(ipoLegacyId(legacyName)); }
+function ipoResolveLegacyName(legacyName, list){ return ipoResolveIdName(ipoLegacyId(legacyName), list); }
 // 저장된 항목(청약 중인 공모주·최근 상장·최근 결과)의 옛 이름을 바꿉니다.
 // 저장된 id가 있으면 그 id를 먼저 믿고, 없을 때만 이름의 번호로 세대를 되살립니다.
 // 되살릴 수 없을 때만 번호를 떼어 냅니다.
-function ipoRefreshLegacyName(entry, fallbackId){
+function ipoRefreshLegacyName(entry, fallbackId, list){
   if(!entry||typeof entry!=="object"||!ipoLegacyName(entry.name)) return entry;
-  entry.name=ipoResolveIdName(entry.id)||ipoResolveIdName(fallbackId)||ipoResolveLegacyName(entry.name)||String(entry.name).replace(/\s*\d+호\s*$/,"").trim();
+  entry.name=ipoResolveIdName(entry.id, list)||ipoResolveIdName(fallbackId, list)||ipoResolveLegacyName(entry.name, list)||String(entry.name).replace(/\s*\d+호\s*$/,"").trim();
   return entry;
 }
 // 예전 티커는 'SWCP1151'처럼 기본 티커 + (세대+1)이었습니다.
 // 같은 세대의 지금 티커를 찾아 옛 티커를 바꿉니다(모르는 티커는 그대로).
-function ipoCurrentTicker(legacyTicker){
+function ipoCurrentTicker(legacyTicker, list){
   const m=/^([A-Z]{2,6})(\d+)$/.exec(String(legacyTicker==null?"":legacyTicker));
   if(!m) return null;
   const base=IPO_POOL.find(b=>b.ticker===m[1]);
   if(!base) return null;
   const id=`${base.id}_g${Math.max(1,Math.floor(+m[2])-1)}`;
-  const listed=Array.isArray(stocks)?stocks.find(s=>s&&s.id===id):null;
+  const pool=Array.isArray(list)?list:(Array.isArray(stocks)?stocks:[]);
+  const listed=pool.find(s=>s&&s.id===id);
   if(listed&&listed.ticker&&!/\d$/.test(listed.ticker)) return listed.ticker;
   const def=ipoDefById(id);
   return (def&&def.ticker)||null;
 }
 // 문장 안에 섬인 옛 이름·옛 티커(뉴스·알림·로그)도 같은 규칙으로 바꿉니다.
 // IPO 풀에 없는 종목명이나 티커는 그대로 두어 '3호'·'S&P500' 같은 일반 문구는 건드리지 않습니다.
-function ipoRewriteLegacyText(text){
+function ipoRewriteLegacyText(text, list){
   let s=String(text==null?"":text);
-  if(/\d+호/.test(s)) s=s.replace(IPO_LEGACY_NAME_RE,(m)=>ipoResolveLegacyName(m)||m);
-  if(/[A-Z]{2,6}\d+/.test(s)) s=s.replace(/\b[A-Z]{2,6}\d+\b/g,(t)=>ipoCurrentTicker(t)||t);
+  if(/\d+호/.test(s)) s=s.replace(IPO_LEGACY_NAME_RE,(m)=>ipoResolveLegacyName(m, list)||m);
+  if(/[A-Z]{2,6}\d+/.test(s)) s=s.replace(/\b[A-Z]{2,6}\d+\b/g,(t)=>ipoCurrentTicker(t, list)||t);
   return s;
 }
-// 저장 데이터 전체에서 옛 공모주 번호 이름을 정리합니다(보유·거래 일지·뉴스·알림·로그).
-function ipoCleanLegacyNames(){
-  if(Array.isArray(stocks)) stocks.forEach(s=>{
+// 저장 데이터(마이그레이션 입력)의 옛 공모주 번호 이름·옛 티커를 한 번에 정리합니다.
+// 불러올 때마다 로그·뉴스·알림을 다시 훑지 않도록 저장 스키마 마이그레이션 단계에서만 부릅니다.
+function ipoCleanLegacySaveData(data){
+  if(!data||typeof data!=="object") return data;
+  const st=(data.state&&typeof data.state==="object"&&!Array.isArray(data.state))?data.state:null;
+  const list=Array.isArray(data.stocks)?data.stocks:[];
+  list.forEach(s=>{
     if(!s||typeof s!=="object") return;
-    const fixed=ipoResolveIdName(s.id)||ipoResolveLegacyName(s.name);
+    const fixed=ipoResolveIdName(s.id, list)||ipoResolveLegacyName(s.name, list);
     if(!fixed) return;
     s.name=fixed;
     // 예전 티커는 'SWCP1151'처럼 번호가 붙었으므로 지금 규칙의 티커로 함께 바꿉니다.
     const def=ipoDefById(String(s.id||""));
     if(def&&def.ticker) s.ticker=def.ticker;
   });
-  if(Array.isArray(state.journal)) state.journal.forEach(x=>{
-    if(!x||typeof x!=="object") return;
-    const fixed=ipoResolveLegacyName(x.name);
+  if(!st) return data;
+  if(Array.isArray(st.journal)) st.journal.forEach(x=>{
+    if(!x||typeof x!=="object"||typeof x.name!=="string") return;
+    const fixed=ipoResolveLegacyName(x.name, list);
     if(fixed) x.name=fixed;
   });
-  if(Array.isArray(state.logs)) state.logs=state.logs.map(ipoRewriteLegacyText);
-  if(Array.isArray(state.news)) state.news=state.news.map(ipoRewriteLegacyText);
-  if(Array.isArray(state.alerts)) state.alerts.forEach(a=>{
+  // 문자열이 아닌 값은 뒤의 형식 검사(sanitizeSaveData)가 걸러내므로 그대로 둡니다.
+  if(Array.isArray(st.logs)) st.logs=st.logs.map(t=>typeof t==="string"?ipoRewriteLegacyText(t, list):t);
+  if(Array.isArray(st.news)) st.news=st.news.map(t=>typeof t==="string"?ipoRewriteLegacyText(t, list):t);
+  if(Array.isArray(st.alerts)) st.alerts.forEach(a=>{
     if(!a||typeof a!=="object") return;
-    ["title","text","body"].forEach(k=>{ if(typeof a[k]==="string") a[k]=ipoRewriteLegacyText(a[k]); });
+    ["title","text","body"].forEach(k=>{ if(typeof a[k]==="string") a[k]=ipoRewriteLegacyText(a[k], list); });
   });
+  // 청약 중인 공모주·최근 상장·최근 결과의 이름도 같은 규칙으로 바꿉니다.
+  const ipo=st.ipo;
+  if(ipo&&typeof ipo==="object"&&!Array.isArray(ipo)){
+    ipoRefreshLegacyName(ipo.offer, "", list);
+    const history=Array.isArray(ipo.history)?ipo.history:[];
+    history.forEach(h=>ipoRefreshLegacyName(h, "", list));
+    if(ipo.lastResult&&typeof ipo.lastResult==="object") ipoRefreshLegacyName(ipo.lastResult, (history[0]&&history[0].id)||"", list);
+  }
+  return data;
 }
 function ensureIPO(){
   if(!state.ipo||typeof state.ipo!=="object") state.ipo={offer:null,nextAt:0,history:[]};
   const ipo=state.ipo;
   if(!Array.isArray(ipo.history)) ipo.history=[];
   if(!Number.isFinite(+ipo.nextAt)) ipo.nextAt=0;
-  // 저장 데이터에 남은 옛 형식 이름(청약 중인 공모주·최근 상장·최근 결과)을 새 규칙 이름으로 정리합니다.
-  ipoRefreshLegacyName(ipo.offer);
-  ipo.history.forEach(h=>ipoRefreshLegacyName(h));
-  if(ipo.lastResult&&typeof ipo.lastResult==="object"){
-    const prev=ipo.history[0];
-    ipoRefreshLegacyName(ipo.lastResult,(prev&&prev.id)||"");
-  }
   return ipo;
 }
 // 공모주로 상장된 종목을 주식 목록에 추가합니다(저장 데이터 복원에도 사용).
@@ -8577,6 +8587,12 @@ const SAVE_MIGRATIONS={
       if(!Number.isFinite(+t.yearStart)) t.yearStart=Math.max(0,+data.state.marketSeconds||0);
     }
     return data;
+  },
+  5:data=>{
+    // v5: 저장 데이터에 남은 옛 공모주 번호 이름('세움캐피탈 1151호')과 옛 번호 티커('SWCP1151')를
+    // 한 번만 새 규칙으로 바꿉니다. 예전에는 불러올 때마다 보유·일지·뉴스·알림·로그를 다시
+    // 훑었으므로, 이 정리를 마이그레이션 단계로 옮겨 저장 파일마다 딱 한 번만 돌게 했습니다.
+    return ipoCleanLegacySaveData(data);
   }
 };
 function migrateSaveData(data){
@@ -8764,8 +8780,6 @@ function applySaveData(data) {
   if(!Array.isArray(state.shorts)) state.shorts = [];
   state.shorts=state.shorts.filter(p=>p&&typeof p==="object"&&stock(p.stockId)&&+p.qty>0).map(p=>({id:p.id||`sh${Math.random().toString(36).slice(2,8)}`,stockId:p.stockId,qty:Math.floor(+p.qty||0),entry:Math.max(0,+p.entry||0),margin:Math.max(0,+p.margin||0),at:Math.max(0,+p.at||0)}));
   ensureBonds(); ensureIPO();
-  // 보유 종목·거래 일지·뉴스·알림·로그에 남은 옛 공모주 번호 이름도 새 규칙 이름으로 정리합니다.
-  ipoCleanLegacyNames();
   if(!Array.isArray(state.listedIds)) state.listedIds = [];
   if(!Number.isFinite(+state.shortRealized)) state.shortRealized = 0;
   if(!state.goals || typeof state.goals !== "object") state.goals = {};

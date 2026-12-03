@@ -477,7 +477,7 @@ function check(name, ok, detail) {
     applySaveData(migrated);
     return {version:migrated.version, rev:state.revision, savedAt:state.savedAt, cash:Math.round(state.cash), nan:!isFinite(state.cash)};
   })()`);
-  check('예전 세이브(버전 없음)도 그대로 열림', old.version === 4 && old.cash === 1234567 && old.nan === false, JSON.stringify(old));
+  check('예전 세이브(버전 없음)도 그대로 열림', old.version === 5 && old.cash === 1234567 && old.nan === false, JSON.stringify(old));
   check('예전 세이브의 리바이전은 0으로 보정', old.rev === 0 && old.savedAt >= 0);
   check('저장 데이터에 리바이전·저장 시각 포함', g.run('(()=>{ const d=buildSaveData(); saveGame(); return typeof d.state.revision==="number" && typeof d.state.savedAt==="number"; })()') === true);
 
