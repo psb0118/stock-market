@@ -469,6 +469,10 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   const order = g.run(`(()=>{ const bad=[]; for(let g2=30;g2<=200;g2++){ const base=IPO_POOL[0]; const d=ipoDefForCycle(g2*IPO_POOL.length); const parts=d.name.slice(base.name.length+1).split(' '); if(parts.length!==2||!IPO_SERIES_MODS.includes(parts[0])||!IPO_SERIES_HEADS[base.id].includes(parts[1])) bad.push(d.name); } return bad; })()`);
   check('2단어 이름은 수식어 + 업종 명사 순서', order.length === 0, order.slice(0, 3).join(' / ') || '모두 수식어+명사');
 
+  const variety = g.run(`(()=>{ const modOf=n=>{ const p=n.split(' '); return p.length>2?p[1]:null; }; const mods=[]; for(let i=0;i<1000;i++) mods.push(modOf(ipoDefForCycle(340*24+i).name)); let sameNext=0, longest=1, run=1; for(let i=1;i<mods.length;i++){ if(mods[i]&&mods[i]===mods[i-1]){ sameNext++; run++; longest=Math.max(longest,run); } else run=1; } const day=new Set(mods.slice(0,24).filter(Boolean)); const first=mods.slice(0,6); return {sameNext, longest, day:day.size, first}; })()`);
+  check('연속된 공모주 창마다 수식어가 달라짐', variety.sameNext === 0 && variety.longest === 1, `연속 1,000창 이웃 중복 ${variety.sameNext}건 · 최장 동일 ${variety.longest}창 · 예: ${variety.first.join(' / ')}`);
+  check('하루(24창) 동안 수식어가 충분히 다양함', variety.day >= 16, `서로 다른 수식어 ${variety.day}/24개`);
+
   const many = g.run(`(()=>{ const seen=new Set(); let dup=0, numbered=0, maxWords=0; for(let g2=1;g2<=1200;g2++){ const d=ipoDefForCycle(g2*IPO_POOL.length); if(seen.has(d.name)) dup++; seen.add(d.name); if(d.name.split(' ').some(w=>/\\d/.test(w)||w==='호')) numbered++; maxWords=Math.max(maxWords, d.name.split(' ').length); } return {total:seen.size, dup, numbered, maxWords, last:ipoDefForCycle(1200*IPO_POOL.length).name, today:ipoDefForCycle(336*24+3).name}; })()`);
   check('같은 종목 이름이 1,200세대 동안 반복되지 않음', many.dup === 0 && many.total === 1200, `고유 ${many.total}/1200 · 마지막 ${many.last}`);
   check('높은 세대에서도 이름에 번호가 붙지 않음', many.numbered === 0, `번호 붙은 이름 ${many.numbered}건`);

@@ -1461,16 +1461,21 @@ function ipoSeriesHeadList(base){
   return list;
 }
 // 종목별로 쓸 수 있는 (수식어, 명사) 조합을 한 번만 만들어 캐시합니다. 순서는 항상 같습니다.
+// 수식어별로 묶어 두면 한 수식어가 명사 수(약 26세대)만큼 이어져 이름이 단조로워지므로,
+// 수식어·명사 지수의 합이 같은 조합끼리(대각선) 이어 붙입니다. 이러면 이웃한 세대·창은
+// 항상 다른 수식어와 다른 명사를 쓰고, 같은 수식어는 최소 명사 수만큼 뒤에야 다시 나옵니다.
 const IPO_SERIES_PAIRS={};
 function ipoSeriesPairs(base){
   let list=IPO_SERIES_PAIRS[base.id];
   if(list) return list;
   const heads=ipoSeriesHeadList(base);
+  const modCount=IPO_SERIES_MODS.length;
   list=[];
   IPO_SERIES_MODS.forEach((mod,mi)=>{
     if(ipoSeriesBaseClash(base.name,mod)) return;
     heads.forEach((head,hi)=>{ if(!ipoSeriesClash(mod,head)) list.push([mi,hi]); });
   });
+  list.sort((a,b)=>((a[0]+a[1])%modCount)-((b[0]+b[1])%modCount)||a[0]-b[0]);
   IPO_SERIES_PAIRS[base.id]=list;
   return list;
 }
