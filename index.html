@@ -3760,6 +3760,15 @@ function ipoCurrentTicker(legacyTicker){
   const def=ipoDefById(id);
   return (def&&def.ticker)||null;
 }
+// 청약 중인 공모주의 옛 티커('SWCP1151')도 같은 규칙으로 바꿉니다. 지금 티커는 뒤가
+// 글자라(예: 'SWCPA') 숫자로 끝나는 티커만 옛 형식으로 보고, 모르는 티커는 그대로 둡니다.
+function ipoRefreshLegacyTicker(entry){
+  if(!entry||typeof entry!=="object"||!/\d$/.test(String(entry.ticker==null?"":entry.ticker))) return entry;
+  const def=ipoDefById(entry.id);
+  const fixed=(def&&def.ticker)||ipoCurrentTicker(entry.ticker);
+  if(fixed) entry.ticker=fixed;
+  return entry;
+}
 // 문장 안에 섬인 옛 이름·옛 티커(뉴스·알림·로그)도 같은 규칙으로 바꿉니다.
 // IPO 풀에 없는 종목명이나 티커는 그대로 두어 '3호'·'S&P500' 같은 일반 문구는 건드리지 않습니다.
 function ipoRewriteLegacyText(text){
@@ -3791,6 +3800,7 @@ function ipoCleanLegacySaveData(data){
   const ipo=st.ipo;
   if(ipo&&typeof ipo==="object"&&!Array.isArray(ipo)){
     ipoRefreshLegacyName(ipo.offer, "");
+    ipoRefreshLegacyTicker(ipo.offer);
     const history=Array.isArray(ipo.history)?ipo.history:[];
     history.forEach(h=>ipoRefreshLegacyName(h, ""));
     if(ipo.lastResult&&typeof ipo.lastResult==="object") ipoRefreshLegacyName(ipo.lastResult, (history[0]&&history[0].id)||"");

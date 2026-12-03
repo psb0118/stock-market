@@ -537,6 +537,30 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   })()`);
   check('게임에 이미 상장된 종목이 있으면 재계산보다 그 종목 이름을 먼저 씀', listedFirst.hist === listedFirst.listedName && listedFirst.last === listedFirst.listedName && listedFirst.offer === listedFirst.listedName && listedFirst.listedName !== listedFirst.recomputed, `종목명 ${listedFirst.listedName} (재계산 ${listedFirst.recomputed})`);
 
+  const legacyOfferTicker = g.run(`(()=>{
+    const base=IPO_POOL.find(b=>b.id==="ipo_fin");
+    const gen=1150, id="ipo_fin_g"+gen, oldName=base.name+" "+(gen+1)+"호", oldTick=base.ticker+(gen+1);
+    const freshDef=ipoDefForCycle(IPO_POOL.indexOf(base)+gen*IPO_POOL.length);
+    const offer={id,name:oldName,ticker:oldTick,price:21600,qty:100,mine:0,closeAtMs:dayClockMs()+600000};
+    const migrated=migrateSaveData({version:SAVE_VERSION-1,state:{ipo:{offer,nextAt:0,history:[]}}});
+    const noId=migrateSaveData({version:SAVE_VERSION-1,state:{ipo:{offer:{name:oldName,ticker:oldTick,price:1,qty:1,mine:0},nextAt:0,history:[]}}}).state.ipo.offer.ticker;
+    const foreign=migrateSaveData({version:SAVE_VERSION-1,state:{ipo:{offer:{name:"x",ticker:"ZZZ9",price:1,qty:1,mine:0},nextAt:0,history:[]}}}).state.ipo.offer.ticker;
+    state.ipo=migrated.state.ipo;
+    document.querySelectorAll(".page").forEach(p=>p.classList.remove("on"));
+    const el=document.getElementById("ipo"); if(el) el.classList.add("on");
+    ipoPage();
+    const html=(document.getElementById("ipo")||{}).innerHTML||"";
+    state.ipo={offer:null,nextAt:0,history:[]};
+    return {freshTick:freshDef.ticker,oldTick,oldName,tick:migrated.state.ipo.offer.ticker,name:migrated.state.ipo.offer.name,noId,foreign,html};
+  })()`);
+  check('청약 중인 공모주의 옛 티커도 새 규칙으로 정리',
+    legacyOfferTicker.tick === legacyOfferTicker.freshTick && legacyOfferTicker.noId === legacyOfferTicker.freshTick,
+    `${legacyOfferTicker.oldTick} → ${legacyOfferTicker.freshTick} (id 없이 ${legacyOfferTicker.noId})`);
+  check('청약 화면에 옛 티커 대신 새 티커가 보임',
+    legacyOfferTicker.html.includes(legacyOfferTicker.freshTick) && !legacyOfferTicker.html.includes(legacyOfferTicker.oldTick),
+    `${legacyOfferTicker.freshTick} 표시`);
+  check('공모주 풀에 없는 티커는 그대로 둠', legacyOfferTicker.foreign === "ZZZ9", legacyOfferTicker.foreign);
+
   const staleAreas = g.run(`(()=>{
     const base=IPO_POOL.find(b=>b.id==="ipo_fin");
     const gen=1150, id="ipo_fin_g"+gen, old=base.name+" "+(gen+1)+"호", oldTick=base.ticker+(gen+1);
