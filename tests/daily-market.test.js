@@ -541,16 +541,17 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   const staleAreas = g.run(`(()=>{
     const base=IPO_POOL.find(b=>b.id==="ipo_fin");
     const gen=1150, id="ipo_fin_g"+gen, old=base.name+" "+(gen+1)+"호", oldTick=base.ticker+(gen+1);
-    const fresh=ipoDefForCycle(IPO_POOL.indexOf(base)+gen*IPO_POOL.length).name;
+    const freshDef=ipoDefForCycle(IPO_POOL.indexOf(base)+gen*IPO_POOL.length);
+    const fresh=freshDef.name, freshTick=freshDef.ticker;
     const backup={stocks:stocks.slice(),journal:state.journal,logs:state.logs,news:state.news,alerts:state.alerts};
     stocks.push({id,name:old,ticker:oldTick,ipo:true,price:21600});
     state.journal=[{at:1,side:"buy",name:old,qty:1,valueKRW:1,fee:0,profit:0}];
-    state.logs=["📈 신규 상장: "+old+" 공모가 21,600원", "버스 3호선 탑승"];
+    state.logs=["📈 신규 상장: "+old+"("+oldTick+") 공모가 21,600원", "버스 3호선 탑승", "S&P500 지수 상승"];
     state.news=["[📈 신규 상장] "+old+"("+oldTick+") 상장 · 공모가 21,600원"];
     state.alerts=[{title:"📢 공모주 청약 시작",text:old+"("+oldTick+") · 공모가 21,600원 · 19분 58초 남음"}];
     ipoCleanLegacyNames();
     const s=stocks.find(x=>x.id===id);
-    const out={fresh,old,oldTick,stockName:s.name,stockTicker:s.ticker,journal:state.journal[0].name,logs:state.logs,news:state.news[0],alert:state.alerts[0].text};
+    const out={fresh,freshTick,old,oldTick,stockName:s.name,stockTicker:s.ticker,journal:state.journal[0].name,logs:state.logs,news:state.news[0],alert:state.alerts[0].text};
     stocks.splice(0,stocks.length); backup.stocks.forEach(x=>stocks.push(x));
     state.journal=backup.journal; state.logs=backup.logs; state.news=backup.news; state.alerts=backup.alerts;
     return out;
@@ -558,7 +559,10 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   check('보유 종목·일지·뉴스·앰림·로그의 옛 번호 이름을 새 이름으로 정리',
     staleAreas.stockName === staleAreas.fresh && staleAreas.journal === staleAreas.fresh && staleAreas.news.includes(staleAreas.fresh) && staleAreas.alert.includes(staleAreas.fresh) && staleAreas.logs[0].includes(staleAreas.fresh) && [staleAreas.stockName, staleAreas.journal, staleAreas.news, staleAreas.alert, staleAreas.logs[0]].every(x => !x.includes(staleAreas.old)),
     `${staleAreas.old} → ${staleAreas.fresh}`);
-  check('옛 번호 티커도 새 티커로 바뀌고 일반 문구는 그대로 둠', !/\d+$/.test(staleAreas.stockTicker) && staleAreas.stockTicker !== staleAreas.oldTick && staleAreas.logs[1] === '버스 3호선 탑승', `티커 ${staleAreas.oldTick} → ${staleAreas.stockTicker}`);
+  check('옛 번호 티커도 새 티커로 바뀌고 일반 문구는 그대로 둠', !/\d+$/.test(staleAreas.stockTicker) && staleAreas.stockTicker !== staleAreas.oldTick && staleAreas.logs[1] === '버스 3호선 탑승' && staleAreas.logs[2] === 'S&P500 지수 상승', `티커 ${staleAreas.oldTick} → ${staleAreas.stockTicker}`);
+  check('뉴스·앰림·로그 문구 안의 옛 번호 티커도 새 티커로 정리',
+    staleAreas.news.includes(staleAreas.freshTick) && staleAreas.alert.includes(staleAreas.freshTick) && staleAreas.logs[0].includes(staleAreas.freshTick) && [staleAreas.news, staleAreas.alert, staleAreas.logs[0]].every(x => !x.includes(staleAreas.oldTick)),
+    `${staleAreas.oldTick} → ${staleAreas.freshTick}`);
   check('청약 화면에 옛 번호 이름 대신 새 이름이 보임', legacyLoad.shown, legacyLoad.shown ? `${legacyLoad.fresh} 표시` : '옛 이름이 남아 있음');
 
   const left = g.run(`(()=>{ const d=0; const at=(h,m)=>{ setDayClock(dayStartMs(d)+h*3600*1000+m*60*1000); return ipoWindowSecondsLeft(); }; return {a:at(10,5), b:at(10,25), c:at(10,59)}; })()`);
