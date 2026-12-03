@@ -3716,17 +3716,66 @@ function sellCompanyShares(pct){
 
 // ── 공모주(IPO) ────────────────────────────────
 // 예전 버전이 저장한 '세움캐피탈 1151호' 같은 세대 번호 이름입니다.
+// 옛 이름은 종목명 + (세대+1)호 형식이었으므로 세대 번호를 되살려 지금 규칙 이름으로 바꿉니다.
+const IPO_LEGACY_NAME_RE=/([가-힣]{2,8})\s(\d+)호/g;
 function ipoLegacyName(name){ return /\s\d+호\s*$/.test(String(name==null?"":name)); }
-// 저장된 상장 id만 있으면 같은 세대를 되살릴 수 있으므로, 다음 공모주를 기다리지 않고
-// 지금 규칙의 시리즈명으로 바로 바꿔 줍니다. 이미 상장된 종목이 있으면 그 종목이 실제로 쓰는
-// 이름을 먼저 따르고(재계산 이름과 종목 목록이 어긋나지 않게), 둘 다 없으면 번호만 떼어 냅니다.
+function ipoLegacyId(legacyName){
+  const m=/^([가-힣]{2,8})\s(\d+)호$/.exec(String(legacyName==null?"":legacyName).trim());
+  if(!m) return "";
+  const base=IPO_POOL.find(b=>b.name===m[1]);
+  if(!base) return "";
+  const gen=Math.max(1,Math.floor(+m[2])-1);
+  return `${base.id}_g${gen}`;
+}
+// 상장 id로 지금 이름을 찾습니다. 이미 상장된 종목이 있으면 그 종목이 실제로 쓰는 이름을 먼저
+// 따르고(재계산 이름과 종목 목록이 어긋나지 않게), 없으면 세대를 되살려 계산합니다.
+function ipoResolveIdName(id){
+  const key=String(id||"");
+  if(!/^ipo_[a-z]+_g\d+$/.test(key)) return null;
+  const listed=Array.isArray(stocks)?stocks.find(s=>s&&s.id===key):null;
+  if(listed&&listed.name&&!ipoLegacyName(listed.name)) return listed.name;
+  const def=ipoDefById(key);
+  return (def&&def.name)||null;
+}
+// 옛 이름 문구에서 세대를 되살려 지금 규칙 이름을 얻습니다(되살릴 수 없으면 null).
+function ipoResolveLegacyName(legacyName){ return ipoResolveIdName(ipoLegacyId(legacyName)); }
+// 저장된 항목(청약 중인 공모주·최근 상장·최근 결과)의 옛 이름을 바꿉니다.
+// 저장된 id가 있으면 그 id를 먼저 믿고, 없을 때만 이름의 번호로 세대를 되살립니다.
+// 되살릴 수 없을 때만 번호를 떼어 냅니다.
 function ipoRefreshLegacyName(entry, fallbackId){
   if(!entry||typeof entry!=="object"||!ipoLegacyName(entry.name)) return entry;
-  const id=String(entry.id||fallbackId||"");
-  const listed=(id&&Array.isArray(stocks))?stocks.find(s=>s&&s.id===id):null;
-  const def=id?ipoDefById(id):null;
-  entry.name=(listed&&listed.name)?listed.name:(def&&def.name)?def.name:String(entry.name).replace(/\s*\d+호\s*$/,"").trim();
+  entry.name=ipoResolveIdName(entry.id)||ipoResolveIdName(fallbackId)||ipoResolveLegacyName(entry.name)||String(entry.name).replace(/\s*\d+호\s*$/,"").trim();
   return entry;
+}
+// 문장 안에 섬인 옛 이름(뉴스·알림·로그)도 같은 규칙으로 바꿉니다.
+// 종목명이 IPO 풀에 없으면 그대로 두어 '3호' 같은 일반 문구는 건드리지 않습니다.
+function ipoRewriteLegacyText(text){
+  const s=String(text==null?"":text);
+  if(!/\d+호/.test(s)) return s;
+  return s.replace(IPO_LEGACY_NAME_RE,(m)=>ipoResolveLegacyName(m)||m);
+}
+// 저장 데이터 전체에서 옛 공모주 번호 이름을 정리합니다(보유·거래 일지·뉴스·알림·로그).
+function ipoCleanLegacyNames(){
+  if(Array.isArray(stocks)) stocks.forEach(s=>{
+    if(!s||typeof s!=="object") return;
+    const fixed=ipoResolveIdName(s.id)||ipoResolveLegacyName(s.name);
+    if(!fixed) return;
+    s.name=fixed;
+    // 예전 티커는 'SWCP1151'처럼 번호가 붙었으므로 지금 규칙의 티커로 함께 바꿉니다.
+    const def=ipoDefById(String(s.id||""));
+    if(def&&def.ticker) s.ticker=def.ticker;
+  });
+  if(Array.isArray(state.journal)) state.journal.forEach(x=>{
+    if(!x||typeof x!=="object") return;
+    const fixed=ipoResolveLegacyName(x.name);
+    if(fixed) x.name=fixed;
+  });
+  if(Array.isArray(state.logs)) state.logs=state.logs.map(ipoRewriteLegacyText);
+  if(Array.isArray(state.news)) state.news=state.news.map(ipoRewriteLegacyText);
+  if(Array.isArray(state.alerts)) state.alerts.forEach(a=>{
+    if(!a||typeof a!=="object") return;
+    ["title","text","body"].forEach(k=>{ if(typeof a[k]==="string") a[k]=ipoRewriteLegacyText(a[k]); });
+  });
 }
 function ensureIPO(){
   if(!state.ipo||typeof state.ipo!=="object") state.ipo={offer:null,nextAt:0,history:[]};
@@ -8701,6 +8750,8 @@ function applySaveData(data) {
   if(!Array.isArray(state.shorts)) state.shorts = [];
   state.shorts=state.shorts.filter(p=>p&&typeof p==="object"&&stock(p.stockId)&&+p.qty>0).map(p=>({id:p.id||`sh${Math.random().toString(36).slice(2,8)}`,stockId:p.stockId,qty:Math.floor(+p.qty||0),entry:Math.max(0,+p.entry||0),margin:Math.max(0,+p.margin||0),at:Math.max(0,+p.at||0)}));
   ensureBonds(); ensureIPO();
+  // 보유 종목·거래 일지·뉴스·알림·로그에 남은 옛 공모주 번호 이름도 새 규칙 이름으로 정리합니다.
+  ipoCleanLegacyNames();
   if(!Array.isArray(state.listedIds)) state.listedIds = [];
   if(!Number.isFinite(+state.shortRealized)) state.shortRealized = 0;
   if(!state.goals || typeof state.goals !== "object") state.goals = {};
