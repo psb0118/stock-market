@@ -561,6 +561,32 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
     `${legacyOfferTicker.freshTick} 표시`);
   check('공모주 풀에 없는 티커는 그대로 둠', legacyOfferTicker.foreign === "ZZZ9", legacyOfferTicker.foreign);
 
+  const idTickerRefresh = g.run(`(()=>{
+    const base=IPO_POOL.find(b=>b.id==="ipo_fin");
+    const oldTick=base.ticker+"A"; // 옛 규칙의 27세대 티커 = 새 규칙 1세대 티커
+    const def27=ipoDefById("ipo_fin_g27");
+    const migrated=migrateSaveData({version:SAVE_VERSION-1,state:{ipo:{offer:{id:"ipo_fin_g27",name:def27.name,ticker:oldTick,price:1,qty:1,mine:0,closeAtMs:dayClockMs()+600000},nextAt:0,history:[]}}});
+    const noId=migrateSaveData({version:SAVE_VERSION-1,state:{ipo:{offer:{name:"x",ticker:oldTick,price:1,qty:1,mine:0},nextAt:0,history:[]}}}).state.ipo.offer.ticker;
+    const baseTick=migrateSaveData({version:SAVE_VERSION-1,state:{ipo:{offer:{id:"ipo_med",name:"노바헬스",ticker:"NVHLA",price:1,qty:1,mine:0},nextAt:0,history:[]}}}).state.ipo.offer.ticker;
+    state.ipo=migrated.state.ipo;
+    document.querySelectorAll(".page").forEach(p=>p.classList.remove("on"));
+    const el=document.getElementById("ipo"); if(el) el.classList.add("on");
+    ipoPage();
+    const html=(document.getElementById("ipo")||{}).innerHTML||"";
+    state.ipo={offer:null,nextAt:0,history:[]};
+    return {oldTick,newTick:migrated.state.ipo.offer.ticker,defTick:def27.ticker,gen1:ipoDefForCycle(IPO_POOL.indexOf(base)+IPO_POOL.length).ticker,noId,baseTick,
+      shown:html.includes(">"+def27.ticker+"<"),shownOld:html.includes(">"+oldTick+"<")};
+  })()`);
+  check('청약 중인 공모주는 저장된 id가 있으면 그 세대의 지금 티커로 맞춤(옛 글자 꼬리말도 교체)',
+    idTickerRefresh.newTick === idTickerRefresh.defTick && idTickerRefresh.defTick === idTickerRefresh.gen1 + "A" && idTickerRefresh.newTick !== idTickerRefresh.oldTick,
+    `id ipo_fin_g27 · ${idTickerRefresh.oldTick} → ${idTickerRefresh.newTick} (겹치던 1세대 ${idTickerRefresh.gen1})`);
+  check('청약 화면에도 겹치지 않는 새 티커가 보임',
+    idTickerRefresh.shown === true && idTickerRefresh.shownOld === false,
+    `${idTickerRefresh.defTick} 표시 · 옛 ${idTickerRefresh.oldTick} 없음=${!idTickerRefresh.shownOld}`);
+  check('저장된 id가 없는 글자 티커는 세대를 알 수 없어 그대로 둠',
+    idTickerRefresh.noId === idTickerRefresh.oldTick, idTickerRefresh.noId);
+  check('1세대(기본 종목) 청약도 저장된 id 기준 티커로 맞춤', idTickerRefresh.baseTick === "NVHL", idTickerRefresh.baseTick);
+
   const tickerSweep = g.run(`(()=>{
     const dup=[],digit=[],prefixBad=[],marketClash=[];
     const seen=new Map(); let total=0,maxLen=0;

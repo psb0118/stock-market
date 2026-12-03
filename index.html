@@ -3768,10 +3768,11 @@ function ipoCurrentTicker(legacyTicker){
   const def=ipoDefById(id);
   return (def&&def.ticker)||null;
 }
-// 청약 중인 공모주의 옛 티커('SWCP1151')도 같은 규칙으로 바꿉니다. 지금 티커는 뒤가
-// 글자라(예: 'SWCPA') 숫자로 끝나는 티커만 옛 형식으로 보고, 모르는 티커는 그대로 둡니다.
+// 청약 중인 공모주의 티커를 지금 규칙으로 맞춥니다. 저장된 id가 있으면 그 세대의 지금
+// 티커를 그대로 쓰고(예전에 글자 꼬리말을 돌려 쓰던 27세대 'SWCPA'도 'SWCPAA'로 교체),
+// id가 없을 때만 숫자로 끝나는 옛 형식('SWCP1151')을 세대 번호로 되살립니다.
 function ipoRefreshLegacyTicker(entry){
-  if(!entry||typeof entry!=="object"||!/\d$/.test(String(entry.ticker==null?"":entry.ticker))) return entry;
+  if(!entry||typeof entry!=="object") return entry;
   const def=ipoDefById(entry.id);
   const fixed=(def&&def.ticker)||ipoCurrentTicker(entry.ticker);
   if(fixed) entry.ticker=fixed;
