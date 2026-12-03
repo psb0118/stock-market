@@ -561,6 +561,51 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
     `${legacyOfferTicker.freshTick} 표시`);
   check('공모주 풀에 없는 티커는 그대로 둠', legacyOfferTicker.foreign === "ZZZ9", legacyOfferTicker.foreign);
 
+  const tickerSweep = g.run(`(()=>{
+    const dup=[],digit=[],prefixBad=[],marketClash=[];
+    const seen=new Map(); let total=0,maxLen=0;
+    const marketTickers=new Set(stocks.map(s=>s.ticker).filter(Boolean));
+    IPO_POOL.forEach(base=>{
+      for(let gen=1; gen<=2000; gen++){
+        const d=ipoDefForCycle(IPO_POOL.indexOf(base)+gen*IPO_POOL.length);
+        total++; maxLen=Math.max(maxLen,d.ticker.length);
+        if(seen.has(d.ticker)) dup.push(d.ticker+'('+seen.get(d.ticker)+'/'+d.id+')'); else seen.set(d.ticker,d.id);
+        if(/\\d$/.test(d.ticker)) digit.push(d.ticker);
+        if(!String(d.ticker).startsWith(base.ticker)) prefixBad.push(d.ticker);
+        if(marketTickers.has(d.ticker)) marketClash.push(d.ticker);
+      }
+    });
+    const at=gen=>ipoDefForCycle(IPO_POOL.indexOf(IPO_POOL[0])+gen*IPO_POOL.length).ticker;
+    return {total,unique:seen.size,dup:dup.slice(0,3),dupCount:dup.length,digit:digit.slice(0,3),prefixBad:prefixBad.slice(0,3),
+      maxLen,marketClash:marketClash.slice(0,3),at25:at(25),at26:at(26),at27:at(27),at28:at(28),at701:at(701),at702:at(702),at703:at(703),at2000:at(2000)};
+  })()`);
+  check('전수 점검: 7종목 × 2,000세대 티커가 모두 서로 다름',
+    tickerSweep.dupCount === 0 && tickerSweep.unique === tickerSweep.total,
+    `티커 ${tickerSweep.total}개 · 중복 ${tickerSweep.dupCount}건 · ${tickerSweep.dup.join(',') || '중복 없음'}`);
+  check('전수 점검: 티커가 기본 티커로 시작하고 숫자로 끝나지 않음',
+    tickerSweep.prefixBad.length === 0 && tickerSweep.digit.length === 0 && tickerSweep.maxLen <= 7,
+    `최대 ${tickerSweep.maxLen}자 · ${tickerSweep.prefixBad.concat(tickerSweep.digit).slice(0,3).join(',') || '규칙 유지'}`);
+  check('전수 점검: 일반 종목 티커와 겹치는 공모주 티커 없음', tickerSweep.marketClash.length === 0, tickerSweep.marketClash.join(',') || '겹침 없음');
+  check('26세대 경계(25~28세대)·3글자 꼬리말 경계(701~703세대)에서 티커가 반복되지 않음',
+    new Set([tickerSweep.at25,tickerSweep.at26,tickerSweep.at27,tickerSweep.at28,tickerSweep.at701,tickerSweep.at702,tickerSweep.at703]).size === 7,
+    `${tickerSweep.at25} / ${tickerSweep.at26} / ${tickerSweep.at27} / ${tickerSweep.at28} · ${tickerSweep.at701} / ${tickerSweep.at702} / ${tickerSweep.at703} / ${tickerSweep.at2000}`);
+
+  const heldGenerations = g.run(`(()=>{
+    const base=IPO_POOL[0];
+    const d1=ipoDefForCycle(IPO_POOL.indexOf(base)+1*IPO_POOL.length);
+    const d27=ipoDefForCycle(IPO_POOL.indexOf(base)+27*IPO_POOL.length);
+    const s1=ensureListedStock(d1,1000); s1.own=100;
+    const s27=ensureListedStock(d27,1000); s27.own=100;
+    const ipoStocks=stocks.filter(s=>s.ipo);
+    const ticks=ipoStocks.map(s=>s.ticker);
+    const out={d1:d1.ticker,d27:d27.ticker,n1:d1.name,n27:d27.name,ticks,total:ticks.length,unique:new Set(ticks).size};
+    stocks=stocks.filter(s=>!s.ipo); state.listedIds=[];
+    return out;
+  })()`);
+  check('보유 중인 1세대와 27세대가 목록에 같이 남아도 티커가 겹치지 않음',
+    heldGenerations.d1 !== heldGenerations.d27 && heldGenerations.total === 2 && heldGenerations.unique === heldGenerations.total,
+    `${heldGenerations.n1}(${heldGenerations.d1}) / ${heldGenerations.n27}(${heldGenerations.d27})`);
+
   const staleAreas = g.run(`(()=>{
     const base=IPO_POOL.find(b=>b.id==="ipo_fin");
     const gen=1150, id="ipo_fin_g"+gen, old=base.name+" "+(gen+1)+"호", oldTick=base.ticker+(gen+1);
