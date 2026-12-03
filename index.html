@@ -3715,11 +3715,28 @@ function sellCompanyShares(pct){
 }
 
 // ── 공모주(IPO) ────────────────────────────────
+// 예전 버전이 저장한 '세움캐피탈 1151호' 같은 세대 번호 이름입니다.
+function ipoLegacyName(name){ return /\s\d+호\s*$/.test(String(name==null?"":name)); }
+// 저장된 상장 id만 있으면 같은 세대를 되살릴 수 있으므로, 다음 공모주를 기다리지 않고
+// 지금 규칙의 시리즈명으로 바로 바꿔 줍니다(되살릴 수 없을 때만 번호를 떼어 냅니다).
+function ipoRefreshLegacyName(entry, fallbackId){
+  if(!entry||typeof entry!=="object"||!ipoLegacyName(entry.name)) return entry;
+  const def=ipoDefById(String(entry.id||fallbackId||""));
+  entry.name=(def&&def.name)?def.name:String(entry.name).replace(/\s*\d+호\s*$/,"").trim();
+  return entry;
+}
 function ensureIPO(){
   if(!state.ipo||typeof state.ipo!=="object") state.ipo={offer:null,nextAt:0,history:[]};
   const ipo=state.ipo;
   if(!Array.isArray(ipo.history)) ipo.history=[];
   if(!Number.isFinite(+ipo.nextAt)) ipo.nextAt=0;
+  // 저장 데이터에 남은 옛 형식 이름(청약 중인 공모주·최근 상장·최근 결과)을 새 규칙 이름으로 정리합니다.
+  ipoRefreshLegacyName(ipo.offer);
+  ipo.history.forEach(h=>ipoRefreshLegacyName(h));
+  if(ipo.lastResult&&typeof ipo.lastResult==="object"){
+    const prev=ipo.history[0];
+    ipoRefreshLegacyName(ipo.lastResult,(prev&&prev.id)||"");
+  }
   return ipo;
 }
 // 공모주로 상장된 종목을 주식 목록에 추가합니다(저장 데이터 복원에도 사용).
@@ -3871,7 +3888,7 @@ function closeIPO(){
   ipo.history.unshift({id:o.id,name:o.name,price:o.price,open,alloc,at:state.marketSeconds});
   ipo.history=ipo.history.slice(0,8);
   ipo.offer=null;
-  ipo.lastResult={name:o.name,price:o.price,open,alloc,mine,refund:Math.max(0,mine-alloc*o.price),at:state.marketSeconds};
+  ipo.lastResult={id:o.id,name:o.name,price:o.price,open,alloc,mine,refund:Math.max(0,mine-alloc*o.price),at:state.marketSeconds};
   ipo.nextAt=0;
   addLog(`📈 신규 상장: ${o.name} 공모가 ${won(o.price)} → 시초가 ${won(open)}${alloc?` · ${alloc}주 배정`:""}${mine&&!alloc?" · 전액 환불":""}`);
   publishBreakingNews("📈 신규 상장", `${o.name}(${o.ticker}) 상장 · 공모가 ${won(o.price)} · 시초가 ${won(open)}`);

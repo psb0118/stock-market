@@ -496,6 +496,31 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   const awkward = g.run(`(()=>{ const banned=['레드','블루','골든','실버','화이트','블랙','브라운','인디고','바이올렛','오렌지','민트','코랄','크림','탑','베스트','슈퍼','울트라','메가','프리미엄','로열','이노','에이스','마스터','챔프','스타','위너','파이오니어','리딩','유니크','스페셜','에센셜','어드밴스','시니어']; return banned.filter(w=>IPO_SERIES_MODS.includes(w)); })()`);
   check('색채·상표형 수식어를 쓰지 않음', awkward.length === 0, awkward.join(',') || '없음');
 
+  const legacyLoad = g.run(`(()=>{
+    const base=IPO_POOL.find(b=>b.id==="ipo_fin");
+    const gen=1150, id="ipo_fin_g"+gen, old=base.name+" "+gen+"호";
+    const fresh=ipoDefForCycle(IPO_POOL.indexOf(base)+gen*IPO_POOL.length).name;
+    state.ipo={offer:{id,name:old,ticker:"X",price:1000,qty:1,mine:0},nextAt:0,history:[{id,name:old,price:21600,open:21400,alloc:0,at:0}]};
+    state.ipo.lastResult={name:old,price:21600,open:21400,alloc:0,mine:0,refund:0,at:0};
+    ensureIPO();
+    const renamed={offer:state.ipo.offer.name,hist:state.ipo.history[0].name,last:state.ipo.lastResult.name};
+    document.querySelectorAll(".page").forEach(p=>p.classList.remove("on"));
+    const el=document.getElementById("ipo"); if(el) el.classList.add("on");
+    ipoPage();
+    const html=(document.getElementById("ipo")||{}).innerHTML||"";
+    state.ipo={offer:null,nextAt:0,history:[]};
+    state.ipo.lastResult={name:base.name+" 777호",price:1,open:1,alloc:0,mine:0,refund:0,at:0};
+    ensureIPO();
+    const orphan=state.ipo.lastResult.name;
+    state.ipo={offer:null,nextAt:0,history:[]};
+    return {baseName:base.name, fresh, old, renamed, orphan, html,
+      legacyLeft:[renamed.offer,renamed.hist,renamed.last].some(n=>ipoLegacyName(n)),
+      shown:html.includes(fresh)&&!html.includes(old)};
+  })()`);
+  check('저장된 옛 번호 이름을 새 규칙 이름으로 정리', legacyLoad.renamed.offer === legacyLoad.fresh && legacyLoad.renamed.hist === legacyLoad.fresh && legacyLoad.renamed.last === legacyLoad.fresh && !legacyLoad.legacyLeft, `${legacyLoad.old} → ${legacyLoad.fresh}`);
+  check('상장 id를 되살릴 수 없을 때는 번호만 뗌', legacyLoad.orphan === legacyLoad.baseName, `${legacyLoad.baseName} 777호 → ${legacyLoad.orphan}`);
+  check('청약 화면에 옛 번호 이름 대신 새 이름이 보임', legacyLoad.shown, legacyLoad.shown ? `${legacyLoad.fresh} 표시` : '옛 이름이 남아 있음');
+
   const left = g.run(`(()=>{ const d=0; const at=(h,m)=>{ setDayClock(dayStartMs(d)+h*3600*1000+m*60*1000); return ipoWindowSecondsLeft(); }; return {a:at(10,5), b:at(10,25), c:at(10,59)}; })()`);
   check('다음 공모주까지 남은 시간 계산', left.a === 55 * 60 && left.b === 35 * 60 && left.c === 60, `${left.a}/${left.b}/${left.c}`);
 
