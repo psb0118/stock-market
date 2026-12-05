@@ -583,9 +583,39 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
   check('청약 화면에도 겹치지 않는 새 티커가 보임',
     idTickerRefresh.shown === true && idTickerRefresh.shownOld === false,
     `${idTickerRefresh.defTick} 표시 · 옛 ${idTickerRefresh.oldTick} 없음=${!idTickerRefresh.shownOld}`);
-  check('저장된 id가 없는 글자 티커는 세대를 알 수 없어 그대로 둠',
+  check('저장된 id도 이름도 없는 글자 티커는 그대로 둠',
     idTickerRefresh.noId === idTickerRefresh.oldTick, idTickerRefresh.noId);
   check('1세대(기본 종목) 청약도 저장된 id 기준 티커로 맞춤', idTickerRefresh.baseTick === "NVHL", idTickerRefresh.baseTick);
+
+  const nameTickerRefresh = g.run(`(()=>{
+    const base=IPO_POOL.find(b=>b.id==="ipo_fin");
+    const def27=ipoDefById("ipo_fin_g27"), oldTick=base.ticker+"A";
+    const freshName=def27.name;
+    const migrated=migrateSaveData({version:SAVE_VERSION-1,state:{ipo:{offer:{name:freshName,ticker:oldTick,price:1,qty:1,mine:0,closeAtMs:dayClockMs()+600000},nextAt:0,history:[]}}});
+    const legacyName=base.name+" 28호"; // 옛 규칙의 27세대 이름
+    const migratedOld=migrateSaveData({version:SAVE_VERSION-1,state:{ipo:{offer:{name:legacyName,ticker:oldTick,price:1,qty:1,mine:0,closeAtMs:dayClockMs()+600000},nextAt:0,history:[]}}});
+    const baseOffer=migrateSaveData({version:SAVE_VERSION-1,state:{ipo:{offer:{name:"노바헬스",ticker:"NVHLZ",price:1,qty:1,mine:0},nextAt:0,history:[]}}}).state.ipo.offer.ticker;
+    state.ipo=migrated.state.ipo;
+    document.querySelectorAll(".page").forEach(p=>p.classList.remove("on"));
+    const el=document.getElementById("ipo"); if(el) el.classList.add("on");
+    ipoPage();
+    const html=(document.getElementById("ipo")||{}).innerHTML||"";
+    state.ipo={offer:null,nextAt:0,history:[]};
+    return {oldTick,freshName,freshTick:def27.ticker,gen1:ipoDefForCycle(IPO_POOL.indexOf(base)+IPO_POOL.length).ticker,
+      tick:migrated.state.ipo.offer.ticker,name:migrated.state.ipo.offer.name,legacyName,
+      oldName:migratedOld.state.ipo.offer.name,oldTick2:migratedOld.state.ipo.offer.ticker,baseTick:baseOffer,
+      shown:html.includes(">"+def27.ticker+"<"),shownOld:html.includes(">"+oldTick+"<")};
+  })()`);
+  check('저장된 id가 없어도 이름으로 세대를 되살려 티커를 지금 규칙으로 맞춤',
+    nameTickerRefresh.tick === nameTickerRefresh.freshTick && nameTickerRefresh.tick !== nameTickerRefresh.gen1 && nameTickerRefresh.name === nameTickerRefresh.freshName,
+    `${nameTickerRefresh.oldTick} → ${nameTickerRefresh.tick} (1세대 ${nameTickerRefresh.gen1})`);
+  check('id가 없고 이름이 옛 번호 형식이어도 이름·티커를 함께 정리',
+    nameTickerRefresh.oldName === nameTickerRefresh.freshName && nameTickerRefresh.oldTick2 === nameTickerRefresh.freshTick,
+    `${nameTickerRefresh.legacyName}(${nameTickerRefresh.oldTick}) → ${nameTickerRefresh.oldName}(${nameTickerRefresh.oldTick2})`);
+  check('청약 화면에 이름으로 되살린 새 티커가 보임',
+    nameTickerRefresh.shown === true && nameTickerRefresh.shownOld === false,
+    `${nameTickerRefresh.freshTick} 표시 · 옛 ${nameTickerRefresh.oldTick} 없음=${!nameTickerRefresh.shownOld}`);
+  check('이름으로 세대를 알 수 있는 1세대 청약도 기본 티커로 맞춤', nameTickerRefresh.baseTick === "NVHL", nameTickerRefresh.baseTick);
 
   const tickerSweep = g.run(`(()=>{
     const dup=[],digit=[],prefixBad=[],marketClash=[];

@@ -3768,12 +3768,30 @@ function ipoCurrentTicker(legacyTicker){
   const def=ipoDefById(id);
   return (def&&def.ticker)||null;
 }
+// 저장된 id가 없을 때 이름으로 세대를 되살립니다. 이름은 '기본 이름 + 시리즈 이름'이라
+// 기본 이름이 같은 한 종목 안에서만 찾으면 되고, 그 이름 공간(약 5,170세대)은 겹치지 않습니다.
+function ipoDefByName(name){
+  const full=String(name==null?"":name).trim();
+  if(!full) return null;
+  const listed=(Array.isArray(stocks)?stocks:[]).find(s=>s&&s.ipo&&s.name===full);
+  if(listed&&ipoDefById(listed.id)) return ipoDefById(listed.id);
+  const base=IPO_POOL.find(b=>full===b.name||full.startsWith(b.name+" "));
+  if(!base) return null;
+  if(full===base.name) return base;
+  const rest=full.slice(base.name.length+1);
+  const space=ipoSeriesSpace(base);
+  for(let k=0;k<space;k++){
+    if(ipoSeriesLabel(base,k)===rest) return ipoDefForCycle(IPO_POOL.indexOf(base)+(k+1)*IPO_POOL.length);
+  }
+  return null;
+}
 // 청약 중인 공모주의 티커를 지금 규칙으로 맞춥니다. 저장된 id가 있으면 그 세대의 지금
 // 티커를 그대로 쓰고(예전에 글자 꼬리말을 돌려 쓰던 27세대 'SWCPA'도 'SWCPAA'로 교체),
-// id가 없을 때만 숫자로 끝나는 옛 형식('SWCP1151')을 세대 번호로 되살립니다.
+// id가 없으면 이름으로 세대를 되살려 맞추고(이름은 앞 단계에서 이미 지금 규칙으로 바뀝니다),
+// 둘 다 모르면 숫자로 끝나는 옛 형식('SWCP1151')만 세대 번호로 되살립니다.
 function ipoRefreshLegacyTicker(entry){
   if(!entry||typeof entry!=="object") return entry;
-  const def=ipoDefById(entry.id);
+  const def=ipoDefById(entry.id)||ipoDefByName(entry.name);
   const fixed=(def&&def.ticker)||ipoCurrentTicker(entry.ticker);
   if(fixed) entry.ticker=fixed;
   return entry;
