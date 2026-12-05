@@ -617,6 +617,38 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
     `${nameTickerRefresh.freshTick} 표시 · 옛 ${nameTickerRefresh.oldTick} 없음=${!nameTickerRefresh.shownOld}`);
   check('이름으로 세대를 알 수 있는 1세대 청약도 기본 티커로 맞춤', nameTickerRefresh.baseTick === "NVHL", nameTickerRefresh.baseTick);
 
+  // 이름으로 세대를 되살리는 조회가 이름 공간의 마지막 세대까지 정확히 돌아오는지 전수 확인합니다.
+  const nameRoundTrip = g.run(`(()=>{
+    const out={total:0,badName:0,badTick:0,badId:0,missing:0,spaces:{},sample:[]};
+    IPO_POOL.forEach(base=>{
+      const idx=IPO_POOL.indexOf(base);
+      const space=ipoSeriesSpace(base);
+      out.spaces[base.ticker]=space;
+      for(let k=0;k<space;k++){
+        const def=ipoDefForCycle(idx+(k+1)*IPO_POOL.length);
+        const back=ipoDefByName(def.name);
+        out.total++;
+        if(!back){ out.missing++; if(out.sample.length<3) out.sample.push(def.name+'→없음'); continue; }
+        if(back.name!==def.name){ out.badName++; if(out.sample.length<3) out.sample.push(def.name+'→'+back.name); }
+        if(back.ticker!==def.ticker){ out.badTick++; if(out.sample.length<3) out.sample.push(def.ticker+'→'+back.ticker); }
+        if(back.id!==def.id){ out.badId++; if(out.sample.length<3) out.sample.push(def.id+'→'+back.id); }
+      }
+    });
+    const base=IPO_POOL[0], idx=IPO_POOL.indexOf(base), space=ipoSeriesSpace(base);
+    const gen1=ipoDefForCycle(idx+IPO_POOL.length);
+    const wrapped=ipoDefForCycle(idx+(space+1)*IPO_POOL.length);
+    const backWrapped=ipoDefByName(wrapped.name);
+    return Object.assign(out,{space,gen1:gen1.ticker,gen1Id:gen1.id,wrapped:wrapped.ticker,wrappedName:wrapped.name,
+      back:backWrapped&&backWrapped.ticker,backId:backWrapped&&backWrapped.id,nameSame:wrapped.name===gen1.name});
+  })()`);
+  const spaceTotal = Object.keys(nameRoundTrip.spaces).reduce((a,k)=>a+nameRoundTrip.spaces[k],0);
+  check('전수 점검: 이름으로 세대를 되살리는 조회가 모든 세대에서 같은 id·이름·티커로 돌아옴',
+    nameRoundTrip.total === spaceTotal && spaceTotal >= 36000 && nameRoundTrip.missing === 0 && nameRoundTrip.badName === 0 && nameRoundTrip.badTick === 0 && nameRoundTrip.badId === 0,
+    `7종목 ${nameRoundTrip.total}세대 · 없음 ${nameRoundTrip.missing} · 이름 ${nameRoundTrip.badName} · 티커 ${nameRoundTrip.badTick} · id ${nameRoundTrip.badId}${nameRoundTrip.sample.length?' · '+nameRoundTrip.sample.join(', '):''}`);
+  check('전수 점검: 이름 공간을 넘긴 세대는 첫 세대의 티커를 돌려줌(이름은 공간마다 반복)',
+    nameRoundTrip.nameSame === true && nameRoundTrip.back === nameRoundTrip.gen1 && nameRoundTrip.backId === nameRoundTrip.gen1Id && nameRoundTrip.wrapped !== nameRoundTrip.gen1,
+    `공간 ${nameRoundTrip.space} · ${nameRoundTrip.wrappedName} ${nameRoundTrip.wrapped} → 조회 ${nameRoundTrip.back} (1세대 ${nameRoundTrip.gen1})`);
+
   const tickerSweep = g.run(`(()=>{
     const dup=[],digit=[],prefixBad=[],marketClash=[];
     const seen=new Map(); let total=0,maxLen=0;

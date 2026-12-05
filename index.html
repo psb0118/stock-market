@@ -1496,6 +1496,17 @@ function ipoSeriesLabel(base,k){
   const pair=pairs[(ord+off)%pairs.length];
   return `${IPO_SERIES_MODS[pair[0]]} ${heads[pair[1]]}`;
 }
+// 이름 공간의 라벨을 순서대로 한 번만 만들어 둡니다(이름으로 세대를 찾을 때 사용).
+const IPO_SERIES_LABELS={};
+function ipoSeriesLabels(base){
+  let list=IPO_SERIES_LABELS[base.id];
+  if(list) return list;
+  const space=ipoSeriesSpace(base);
+  list=[];
+  for(let k=0;k<space;k++) list.push(ipoSeriesLabel(base,k));
+  IPO_SERIES_LABELS[base.id]=list;
+  return list;
+}
 // 세대 순서(k)를 티커 꼬리말로 바꿉니다. A~Z 다음에 AA·AB…로 이어지는 26진법이라
 // 세대가 아무리 늘어도 같은 꼬리말이 다시 나오지 않습니다.
 function ipoTickerSuffix(k){
@@ -3779,11 +3790,9 @@ function ipoDefByName(name){
   if(!base) return null;
   if(full===base.name) return base;
   const rest=full.slice(base.name.length+1);
-  const space=ipoSeriesSpace(base);
-  for(let k=0;k<space;k++){
-    if(ipoSeriesLabel(base,k)===rest) return ipoDefForCycle(IPO_POOL.indexOf(base)+(k+1)*IPO_POOL.length);
-  }
-  return null;
+  // 이름 공간 안에서는 라벨이 겹치지 않으므로(전수 검사) 처음 찾은 세대가 정답입니다.
+  const k=ipoSeriesLabels(base).indexOf(rest);
+  return k<0?null:ipoDefForCycle(IPO_POOL.indexOf(base)+(k+1)*IPO_POOL.length);
 }
 // 청약 중인 공모주의 티커를 지금 규칙으로 맞춥니다. 저장된 id가 있으면 그 세대의 지금
 // 티커를 그대로 쓰고(예전에 글자 꼬리말을 돌려 쓰던 27세대 'SWCPA'도 'SWCPAA'로 교체),
