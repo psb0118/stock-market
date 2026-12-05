@@ -709,6 +709,33 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
     nameRoundTrip.nameSame === true && nameRoundTrip.back === nameRoundTrip.gen1 && nameRoundTrip.backId === nameRoundTrip.gen1Id && nameRoundTrip.wrapped !== nameRoundTrip.gen1,
     `공간 ${nameRoundTrip.space} · ${nameRoundTrip.wrappedName} ${nameRoundTrip.wrapped} → 조회 ${nameRoundTrip.back} (1세대 ${nameRoundTrip.gen1})`);
 
+  // 기본 이름끼리 접두사 관계가 생기면 이름 조회가 섞입니다. 지금 없다는 것과,
+  // 생기더라도 가장 긴 기본 이름을 고른다는 것을 함께 확인합니다.
+  const basePrefix = g.run(`(()=>{
+    const bad=[];
+    IPO_POOL.forEach(a=>IPO_POOL.forEach(b=>{
+      if(a.id!==b.id&&(b.name===a.name||b.name.startsWith(a.name+" "))) bad.push(a.name+'→'+b.name);
+    }));
+    return {count:IPO_POOL.length,bad};
+  })()`);
+  check('기본 종목 이름끼리 접두사 관계가 없음',
+    basePrefix.bad.length === 0,
+    basePrefix.bad.slice(0, 3).join(', ') || `${basePrefix.count}종목 모두 서로의 접두사가 아님`);
+
+  const longestBase = g.run(`(()=>{
+    const normal=ipoDefByName("노바헬스 메디컬");
+    const probe=Object.assign({},IPO_POOL.find(b=>b.id==="ipo_med"),{id:"ipo_probe",name:"노바헬스 메디컬",ticker:"PRBX"});
+    IPO_POOL.push(probe);
+    let hit=null;
+    try{ const d=ipoDefByName("노바헬스 메디컬"); hit=d&&d.id; }
+    finally{ IPO_POOL.pop(); }
+    const after=ipoDefByName("노바헬스 메디컬");
+    return {normal:normal&&normal.id,hit,after:after&&after.id};
+  })()`);
+  check('기본 이름이 겹치면 가장 긴 기본 이름을 먼저 씀',
+    longestBase.normal === "ipo_med_g1" && longestBase.hit === "ipo_probe" && longestBase.after === "ipo_med_g1",
+    `겹치기 전 ${longestBase.normal} · 겹친 뒤 ${longestBase.hit} · 되돌린 뒤 ${longestBase.after}`);
+
   const tickerSweep = g.run(`(()=>{
     const dup=[],digit=[],prefixBad=[],marketClash=[];
     const seen=new Map(); let total=0,maxLen=0;

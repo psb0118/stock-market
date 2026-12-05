@@ -3786,7 +3786,13 @@ function ipoDefByName(name){
   if(!full) return null;
   const listed=(Array.isArray(stocks)?stocks:[]).find(s=>s&&s.ipo&&s.name===full);
   if(listed&&ipoDefById(listed.id)) return ipoDefById(listed.id);
-  const base=IPO_POOL.find(b=>full===b.name||full.startsWith(b.name+" "));
+  // 기본 이름끼리 접두사 관계가 생겨도(예: '노바'와 '노바헬스') 섞이지 않도록
+  // 일치하는 기본 이름 중 가장 긴 것을 씁니다. 지금 7종목은 접두사 관계가 없습니다(검사로 고정).
+  let base=null;
+  IPO_POOL.forEach(b=>{
+    if(full!==b.name&&!full.startsWith(b.name+" ")) return;
+    if(!base||b.name.length>base.name.length) base=b;
+  });
   if(!base) return null;
   if(full===base.name) return base;
   const rest=full.slice(base.name.length+1);
