@@ -617,6 +617,66 @@ const DOMESTIC = 'stocks.findIndex(s=>s.group==="domestic" && !s.indexPower)';
     `${nameTickerRefresh.freshTick} 표시 · 옛 ${nameTickerRefresh.oldTick} 없음=${!nameTickerRefresh.shownOld}`);
   check('이름으로 세대를 알 수 있는 1세대 청약도 기본 티커로 맞춤', nameTickerRefresh.baseTick === "NVHL", nameTickerRefresh.baseTick);
 
+  // 규칙(수식어·명사 목록, 충돌 필터, 정렬)을 바꾸면 아래 고정값이 달라집니다. 그때는
+  // SAVE_VERSION을 올리고 마이그레이션 단계를 추가한 뒤 이 표를 갱신하세요(README '공모주 이름·티커 규칙').
+  const IPO_GOLDEN = [
+    ["ipo_med_g1", "노바헬스 메디컬", "NVHLA"],
+    ["ipo_med_g2", "노바헬스 바이오", "NVHLB"],
+    ["ipo_med_g27", "노바헬스 글로벌 메디컬", "NVHLAA"],
+    ["ipo_med_g701", "노바헬스 서한 바이오", "NVHLZY"],
+    ["ipo_med_g702", "노바헬스 중앙 메디컬", "NVHLZZ"],
+    ["ipo_med_g703", "노바헬스 프라임 유전자", "NVHLAAA"],
+    ["ipo_game_g1", "픽셀게임즈 스튜디오", "PXGMA"],
+    ["ipo_game_g2", "픽셀게임즈 인터랙티브", "PXGMB"],
+    ["ipo_game_g27", "픽셀게임즈 영덕 리그", "PXGMAA"],
+    ["ipo_game_g701", "픽셀게임즈 김포 리그", "PXGMZY"],
+    ["ipo_game_g702", "픽셀게임즈 노던 아레나", "PXGMZZ"],
+    ["ipo_game_g703", "픽셀게임즈 서던 퍼즐", "PXGMAAA"],
+    ["ipo_food_g1", "한상푸드 키친", "HSFDA"],
+    ["ipo_food_g2", "한상푸드 테이블", "HSFDB"],
+    ["ipo_food_g27", "한상푸드 함안 소스", "HSFDAA"],
+    ["ipo_food_g701", "한상푸드 유나이티드 한식", "HSFDZY"],
+    ["ipo_food_g702", "한상푸드 태평양 다이닝", "HSFDZZ"],
+    ["ipo_food_g703", "한상푸드 한빛 수산", "HSFDAAA"],
+    ["ipo_robot_g1", "로봇테크 로보틱스", "RBTKA"],
+    ["ipo_robot_g2", "로봇테크 모션", "RBTKB"],
+    ["ipo_robot_g27", "로봇테크 임실 센서", "RBTKAA"],
+    ["ipo_robot_g701", "로봇테크 새한 메카", "RBTKZY"],
+    ["ipo_robot_g702", "로봇테크 동방 오토메이션", "RBTKZZ"],
+    ["ipo_robot_g703", "로봇테크 서한 모션", "RBTKAAA"],
+    ["ipo_energy_g1", "그린파워 솔라", "GRPWA"],
+    ["ipo_energy_g2", "그린파워 에너지", "GRPWB"],
+    ["ipo_energy_g27", "그린파워 화순 청정", "GRPWAA"],
+    ["ipo_energy_g701", "그린파워 퍼스트 하이드로", "GRPWZY"],
+    ["ipo_energy_g702", "그린파워 안산 리뉴", "GRPWZZ"],
+    ["ipo_energy_g703", "그린파워 시흥 에코", "GRPWAAA"],
+    ["ipo_fin_g1", "세움캐피탈 인베스트", "SWCPA"],
+    ["ipo_fin_g2", "세움캐피탈 파트너스", "SWCPB"],
+    ["ipo_fin_g27", "세움캐피탈 봉화 리스", "SWCPAA"],
+    ["ipo_fin_g701", "세움캐피탈 로얄 크레딧", "SWCPZY"],
+    ["ipo_fin_g702", "세움캐피탈 유나이티드 리츠", "SWCPZZ"],
+    ["ipo_fin_g703", "세움캐피탈 태평양 트러스트", "SWCPAAA"],
+    ["ipo_cloud_g1", "클라우드원 데이터", "CLDWA"],
+    ["ipo_cloud_g2", "클라우드원 서버", "CLDWB"],
+    ["ipo_cloud_g27", "클라우드원 산청 웍스", "CLDWAA"],
+    ["ipo_cloud_g701", "클라우드원 모던 웍스", "CLDWZY"],
+    ["ipo_cloud_g702", "클라우드원 클래식 링크", "CLDWZZ"],
+    ["ipo_cloud_g703", "클라우드원 로얄 엣지", "CLDWAAA"]
+  ];
+  const golden = g.run(`(()=>{
+    const gold=${JSON.stringify(IPO_GOLDEN)};
+    const bad=[], seen=new Set();
+    gold.forEach(([id,name,ticker])=>{ const d=ipoDefById(id);
+      if(!d){ bad.push(id+'→없음'); return; }
+      if(d.name!==name||d.ticker!==ticker) bad.push(id+'→'+d.name+'/'+d.ticker);
+      seen.add(d.id);
+    });
+    return {total:gold.length,ids:seen.size,bad};
+  })()`);
+  check('고정값: 대표 세대의 이름·티커가 표와 똑같이 유지됨',
+    golden.bad.length === 0 && golden.total === 42 && golden.ids === 42,
+    golden.bad.slice(0, 3).join(', ') || `7종목 × 1·2·27·701·702·703세대 ${golden.total}개 고정값 일치`);
+
   // 이름으로 세대를 되살리는 조회가 이름 공간의 마지막 세대까지 정확히 돌아오는지 전수 확인합니다.
   const nameRoundTrip = g.run(`(()=>{
     const out={total:0,badName:0,badTick:0,badId:0,missing:0,spaces:{},sample:[]};
